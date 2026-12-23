@@ -1,0 +1,17 @@
+{
+  "name": "iPixel Controller",
+  "short_name": "iPixel",
+  "description": "Lightweight Bluetooth LE controller for iPixel Color LED matrix boards.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0d0f12",
+  "theme_color": "#0d0f12",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
