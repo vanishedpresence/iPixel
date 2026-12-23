@@ -18,7 +18,7 @@ To publish a signed release APK on version tags (`v1.0.0`, etc.), add these repo
 
 ## Option 2: Build Locally
 
-Requirements: Node.js 22+, Java 21, and Android SDK (`ANDROID_HOME`).
+Requirements: Node.js 24+, Java 21, and Android SDK (`ANDROID_HOME`).
 
 ```bash
 npm install
