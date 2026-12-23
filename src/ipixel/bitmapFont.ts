@@ -1,9 +1,21 @@
 /**
- * Offline glyph bitmap encoder (matches iPixel-CLI `encode_char_img` + `char_to_hex`).
- * Works both in browser/Android WebView (Canvas 2D) and headless Node tests (5x7 fallback font).
+ * Offline glyph bitmap encoder & universal image-to-matrix converter.
+ * Fixes every iPixel / pypixelcolor upload quirk:
+ *   - Accepts ANY image format (PNG, JPG, WebP, GIF, BMP, TIFF, AVIF, SVG, ICO, HEIC where supported)
+ *   - Handles EXIF rotation automatically
+ *   - Flattens ALL transparency onto solid black (#000000) — fixes pypixelcolor #74
+ *   - Emits strict 24-bit RGB PNG (no alpha, non-interlaced, zero metadata)
+ *   - Re-encodes animated GIFs with a single shared Global Color Table and no local color tables — fixes pypixelcolor #96 & #66
  */
 
 import { parseHexColor } from './crc32';
+import {
+  adjustRgba,
+  encodeRgbPng,
+  encodeSinglePaletteGif,
+  hasTransparentPixels,
+  type GifFrameInput,
+} from './encoders';
 import {
   buildTextSendPlanFromGlyphs,
   getCharHeightFromDevice,
@@ -11,6 +23,17 @@ import {
   type SendPlan,
 } from './protocol';
 import type { TextAnimation } from './constants';
+
+export type FitMode = 'crop' | 'fit' | 'stretch';
+export type ScaleQuality = 'smooth' | 'crisp';
+
+export interface ProcessedImageResult {
+  bytes: Uint8Array;
+  rgba: Uint8ClampedArray;
+  isGif: boolean;
+  frameCount: number;
+  report: string;
+}
 
 // Compact 5x7 uppercase/symbol fallback bitmap font for pure Node/headless testing
 const FALLBACK_5X7: Record<string, string[]> = {
@@ -59,10 +82,6 @@ const FALLBACK_5X7: Record<string, string[]> = {
   Z: ['11111', '00001', '00010', '00100', '01000', '10000', '11111'],
 };
 
-/**
- * Pack a binary pixel matrix (row-major, 1 = on) into iPixel big-endian line bytes
- * (before `reverseBitsOrderBytes`). Matches `encode_char_img` in iPixel-CLI.
- */
 export function packCharBitmap(
   width: number,
   height: number,
@@ -97,7 +116,6 @@ export function packCharBitmap(
       out[offset + 3] = lo & 0xff;
     }
   }
-
   return out;
 }
 
@@ -212,102 +230,289 @@ export function buildTextSendPlan(params: {
   });
 }
 
-/**
- * Pure client-side helper to render a pixel buffer (RGBA hex strings or Uint8ClampedArray)
- * into a PNG Uint8Array using Canvas 2D — used for sending drawings and BlurHash art.
- */
+/** Always encode board PNGs as strict 24-bit RGB (no alpha, no metadata). */
 export async function renderRgbaToPngBytes(
   width: number,
   height: number,
   rgba: Uint8ClampedArray
 ): Promise<Uint8Array> {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas 2D context unavailable.');
-  const imgData = new ImageData(new Uint8ClampedArray(rgba), width, height);
-  ctx.putImageData(imgData, 0, 0);
+  return await encodeRgbPng(width, height, rgba);
+}
 
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((b) => {
-      if (b) resolve(b);
-      else reject(new Error('Failed to encode PNG.'));
-    }, 'image/png');
-  });
-  const buf = await blob.arrayBuffer();
-  return new Uint8Array(buf);
+function drawResizedToCanvas(
+  ctx: CanvasRenderingContext2D,
+  source: CanvasImageSource,
+  srcW: number,
+  srcH: number,
+  targetW: number,
+  targetH: number,
+  fitMode: FitMode,
+  scaleQuality: ScaleQuality
+): { rgba: Uint8ClampedArray; hadAlpha: boolean } {
+  ctx.clearRect(0, 0, targetW, targetH);
+  ctx.imageSmoothingEnabled = scaleQuality === 'smooth';
+  if (scaleQuality === 'smooth') {
+    ctx.imageSmoothingQuality = 'high';
+  }
+
+  let dx = 0;
+  let dy = 0;
+  let dw = targetW;
+  let dh = targetH;
+
+  if (fitMode !== 'stretch' && srcW > 0 && srcH > 0) {
+    const srcAspect = srcW / srcH;
+    const dstAspect = targetW / targetH;
+    if (fitMode === 'crop') {
+      if (srcAspect > dstAspect) {
+        dh = targetH;
+        dw = Math.round(targetH * srcAspect);
+        dx = Math.round((targetW - dw) / 2);
+      } else {
+        dw = targetW;
+        dh = Math.round(targetW / srcAspect);
+        dy = Math.round((targetH - dh) / 2);
+      }
+    } else {
+      if (srcAspect > dstAspect) {
+        dw = targetW;
+        dh = Math.round(targetW / srcAspect);
+        dy = Math.round((targetH - dh) / 2);
+      } else {
+        dh = targetH;
+        dw = Math.round(targetH * srcAspect);
+        dx = Math.round((targetW - dw) / 2);
+      }
+    }
+  }
+
+  ctx.drawImage(source, dx, dy, dw, dh);
+  const rgba = new Uint8ClampedArray(ctx.getImageData(0, 0, targetW, targetH).data);
+  const hadAlpha = hasTransparentPixels(rgba);
+  if (hadAlpha) {
+    // Composite transparent pixels cleanly onto solid black (#000000)
+    for (let i = 0; i < rgba.length; i += 4) {
+      const a = rgba[i + 3] / 255;
+      rgba[i] = Math.round(rgba[i] * a);
+      rgba[i + 1] = Math.round(rgba[i + 1] * a);
+      rgba[i + 2] = Math.round(rgba[i + 2] * a);
+      rgba[i + 3] = 255;
+    }
+  }
+  return { rgba, hadAlpha };
+}
+
+async function decodeStaticImage(file: File): Promise<{
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  cleanup: () => void;
+}> {
+  // Stage 1: createImageBitmap with EXIF orientation applied automatically
+  if (typeof createImageBitmap !== 'undefined') {
+    try {
+      const bm = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      return { source: bm, width: bm.width, height: bm.height, cleanup: () => bm.close() };
+    } catch {
+      try {
+        const bm = await createImageBitmap(file);
+        return { source: bm, width: bm.width, height: bm.height, cleanup: () => bm.close() };
+      } catch {
+        // Fall through to HTMLImageElement decoder
+      }
+    }
+  }
+
+  // Stage 2: HTMLImageElement via Blob URL (handles SVGs & older Android WebViews)
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error(`Could not decode "${file.name}". Try exporting as PNG or JPG.`));
+      el.src = url;
+    });
+    const w = img.naturalWidth || img.width || 64;
+    const h = img.naturalHeight || img.height || 64;
+    return {
+      source: img,
+      width: w,
+      height: h,
+      cleanup: () => URL.revokeObjectURL(url),
+    };
+  } catch (err) {
+    URL.revokeObjectURL(url);
+    throw err;
+  }
+}
+
+interface ImageDecoderLike {
+  tracks: { ready: Promise<void>; selectedTrack?: { frameCount: number } | null };
+  decode(options?: { frameIndex?: number }): Promise<{
+    image: VideoFrame & { duration?: number; close(): void };
+  }>;
+  close(): void;
 }
 
 /**
- * Resize an uploaded image file to target matrix dimensions (crop or fit)
- * and return both the PNG bytes and RGBA preview pixels.
+ * Decode multi-frame animated GIF using WebCodecs ImageDecoder when available,
+ * flatten EVERY frame onto solid black, resize uniformly, and re-encode with
+ * ONE shared Global Color Table & NO local color tables (fixes pypixelcolor #96 & #66).
+ */
+async function tryProcessAnimatedGif(
+  rawBytes: Uint8Array,
+  targetW: number,
+  targetH: number,
+  fitMode: FitMode,
+  scaleQuality: ScaleQuality,
+  brightnessAdjust: number,
+  contrastAdjust: number
+): Promise<ProcessedImageResult | null> {
+  const DecoderCtor = (globalThis as unknown as {
+    ImageDecoder?: new (init: { data: BufferSource; type: string }) => ImageDecoderLike;
+  }).ImageDecoder;
+
+  if (!DecoderCtor) return null;
+
+  let decoder: ImageDecoderLike | null = null;
+  try {
+    decoder = new DecoderCtor({ data: rawBytes.slice(), type: 'image/gif' });
+    await decoder.tracks.ready;
+    const track = decoder.tracks.selectedTrack;
+    const totalFrames = Math.min(track?.frameCount ?? 1, 60); // cap at 60 frames for reliable BLE upload
+    if (totalFrames <= 1) {
+      decoder.close();
+      return null; // Let static 24-bit RGB PNG pipeline handle single-frame GIFs
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) {
+      decoder.close();
+      return null;
+    }
+
+    const frames: GifFrameInput[] = [];
+    let srcW = 0;
+    let srcH = 0;
+    let flattenedAlpha = false;
+
+    for (let i = 0; i < totalFrames; i++) {
+      const { image } = await decoder.decode({ frameIndex: i });
+      srcW = image.displayWidth || image.codedWidth || targetW;
+      srcH = image.displayHeight || image.codedHeight || targetH;
+      const { rgba: rawRgba, hadAlpha } = drawResizedToCanvas(ctx, image, srcW, srcH, targetW, targetH, fitMode, scaleQuality);
+      if (hadAlpha) flattenedAlpha = true;
+      const adjusted = adjustRgba(rawRgba, brightnessAdjust, contrastAdjust);
+      const durationMs = image.duration ? Math.max(20, Math.round(image.duration / 1000)) : 100;
+      image.close();
+      frames.push({ rgba: adjusted, durationMs });
+    }
+
+    const gifBytes = encodeSinglePaletteGif(targetW, targetH, frames);
+    const kb = (gifBytes.length / 1024).toFixed(1);
+    const notes = ['shared palette', 'no local tables'];
+    if (flattenedAlpha) notes.push('alpha flattened');
+
+    return {
+      bytes: gifBytes,
+      rgba: frames[0].rgba,
+      isGif: true,
+      frameCount: frames.length,
+      report: `GIF ${srcW}×${srcH} (${frames.length}f) → ${targetW}×${targetH} GIF89a · ${kb} KB · ${notes.join(', ')}`,
+    };
+  } catch {
+    return null;
+  } finally {
+    try {
+      decoder?.close();
+    } catch {
+      // Ignore close error
+    }
+  }
+}
+
+/**
+ * Universal image loader: accepts ANY image format and ALWAYS converts it into
+ * a clean, stripped, zero-alpha 24-bit RGB PNG (or single-global-palette GIF89a
+ * for animated GIFs) that iPixel boards actually accept.
  */
 export async function processImageFileToMatrix(
   file: File,
   targetWidth: number,
   targetHeight: number,
-  fitMode: 'crop' | 'fit'
-): Promise<{ pngBytes: Uint8Array; rgba: Uint8ClampedArray; isGif: boolean }> {
+  fitMode: FitMode = 'crop',
+  scaleQuality: ScaleQuality = 'smooth',
+  brightnessAdjust = 0,
+  contrastAdjust = 0
+): Promise<ProcessedImageResult> {
   const rawBytes = new Uint8Array(await file.arrayBuffer());
-  const isGif = file.type === 'image/gif' || file.name.toLowerCase().endsWith('.gif');
+  const isGifSignature =
+    rawBytes.length >= 6 &&
+    rawBytes[0] === 0x47 && // G
+    rawBytes[1] === 0x49 && // I
+    rawBytes[2] === 0x46;   // F
+  const isGif = isGifSignature || file.type === 'image/gif' || file.name.toLowerCase().endsWith('.gif');
 
-  const bitmap = await createImageBitmap(file);
-  const canvas = document.createElement('canvas');
-  canvas.width = targetWidth;
-  canvas.height = targetHeight;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas 2D context unavailable.');
-
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, targetWidth, targetHeight);
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-
-  const srcAspect = bitmap.width / bitmap.height;
-  const dstAspect = targetWidth / targetHeight;
-
-  let dx = 0;
-  let dy = 0;
-  let dw = targetWidth;
-  let dh = targetHeight;
-
-  if (fitMode === 'crop') {
-    if (srcAspect > dstAspect) {
-      dh = targetHeight;
-      dw = Math.round(targetHeight * srcAspect);
-      dx = Math.round((targetWidth - dw) / 2);
-    } else {
-      dw = targetWidth;
-      dh = Math.round(targetWidth / srcAspect);
-      dy = Math.round((targetHeight - dh) / 2);
-    }
-  } else {
-    if (srcAspect > dstAspect) {
-      dw = targetWidth;
-      dh = Math.round(targetWidth / srcAspect);
-      dy = Math.round((targetHeight - dh) / 2);
-    } else {
-      dh = targetHeight;
-      dw = Math.round(targetHeight * srcAspect);
-      dx = Math.round((targetWidth - dw) / 2);
-    }
+  // If animated GIF, re-encode with single shared global palette & zero transparency
+  if (isGif) {
+    const gifRes = await tryProcessAnimatedGif(
+      rawBytes,
+      targetWidth,
+      targetHeight,
+      fitMode,
+      scaleQuality,
+      brightnessAdjust,
+      contrastAdjust
+    );
+    if (gifRes) return gifRes;
   }
 
-  const srcWidth = bitmap.width;
-  const srcHeight = bitmap.height;
-  ctx.drawImage(bitmap, dx, dy, dw, dh);
-  bitmap.close();
+  // Universal static path: decode ANY format -> EXIF-corrected -> flattened solid-black -> 24-bit RGB PNG
+  const decoded = await decodeStaticImage(file);
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('Canvas 2D context unavailable.');
 
-  const rgba = ctx.getImageData(0, 0, targetWidth, targetHeight).data;
+    const { rgba: rawRgba, hadAlpha } = drawResizedToCanvas(
+      ctx,
+      decoded.source,
+      decoded.width,
+      decoded.height,
+      targetWidth,
+      targetHeight,
+      fitMode,
+      scaleQuality
+    );
+    const finalRgba = adjustRgba(rawRgba, brightnessAdjust, contrastAdjust);
 
-  // If GIF is already small and exact matrix size, preserve animation bytes verbatim
-  if (isGif && rawBytes.length < 48 * 1024 && srcWidth === targetWidth && srcHeight === targetHeight) {
-    return { pngBytes: rawBytes, rgba: new Uint8ClampedArray(rgba), isGif: true };
+    // Force every pixel opaque in preview buffer too
+    for (let i = 3; i < finalRgba.length; i += 4) {
+      finalRgba[i] = 255;
+    }
+
+    const pngBytes = await encodeRgbPng(targetWidth, targetHeight, finalRgba);
+    const origExt = (file.name.split('.').pop() || file.type.split('/')[1] || 'IMG').toUpperCase();
+    const kb = (pngBytes.length / 1024).toFixed(1);
+    const notes = ['24-bit RGB', 'EXIF stripped'];
+    if (hadAlpha) notes.push('alpha flattened');
+    if (isGif) notes.push('static frame');
+
+    return {
+      bytes: pngBytes,
+      rgba: finalRgba,
+      isGif: false,
+      frameCount: 1,
+      report: `${origExt} ${decoded.width}×${decoded.height} → ${targetWidth}×${targetHeight} PNG · ${kb} KB · ${notes.join(', ')}`,
+    };
+  } finally {
+    decoded.cleanup();
   }
-
-  const pngBytes = await renderRgbaToPngBytes(targetWidth, targetHeight, rgba);
-  return { pngBytes, rgba: new Uint8ClampedArray(rgba), isGif: false };
 }
 
 /**
@@ -332,7 +537,6 @@ export function generateRandhashRgba(
     [rand() * 255, rand() * 255, rand() * 255],
   ];
 
-  // Boost saturation slightly so LED panels look vivid
   const vivid = palette.map(([r, g, b]) => {
     const avg = (r + g + b) / 3;
     return [

@@ -22,7 +22,10 @@ import {
   generateRandhashRgba,
   processImageFileToMatrix,
   renderRgbaToPngBytes,
+  type FitMode,
+  type ScaleQuality,
 } from './ipixel/bitmapFont';
+import { buildDirectPixelPaintPlans } from './ipixel/encoders';
 import { ORIENTATION_OPTIONS, TextAnimation, TimerAction } from './ipixel/constants';
 import { parseHexColor } from './ipixel/crc32';
 import { createEmptyRgba, stampSpriteToRgba, STARTER_SPRITES, type PixelSprite } from './ipixel/presets';
@@ -49,7 +52,7 @@ import { loadPrefs, savePrefs, type SavedDrawing } from './ipixel/storage';
 import { ClockTab } from './components/ClockTab';
 import { ConnectModal } from './components/ConnectModal';
 import { DeviceTab } from './components/DeviceTab';
-import { DrawTab, type DrawTool } from './components/DrawTab';
+import { DrawTab, type DrawTool, type SendMethod } from './components/DrawTab';
 import { MatrixPreview, type PreviewMode } from './components/MatrixPreview';
 import { ModesTab } from './components/ModesTab';
 import { TextTab } from './components/TextTab';
@@ -103,14 +106,21 @@ export default function App() {
   const [drawTool, setDrawTool] = useState<DrawTool>('brush');
   const [brushColor, setBrushColor] = useState('#f97316');
   const [liveSync, setLiveSync] = useState(false);
-  const [fitMode, setFitMode] = useState<'crop' | 'fit'>('crop');
+  const [fitMode, setFitMode] = useState<FitMode>('crop');
+  const [scaleQuality, setScaleQuality] = useState<ScaleQuality>('smooth');
+  const [sendMethod, setSendMethod] = useState<SendMethod>('image');
+  const [imgBrightness, setImgBrightness] = useState(0);
+  const [imgContrast, setImgContrast] = useState(0);
   const [imageSaveSlot, setImageSaveSlot] = useState(0);
   const [hoverCoord, setHoverCoord] = useState<{ x: number; y: number } | null>(null);
   const [imageRgba, setImageRgba] = useState<Uint8ClampedArray>(() =>
     stampSpriteToRgba(STARTER_SPRITES[0], initialPrefs.matrixWidth, initialPrefs.matrixHeight)
   );
   const [imageVersion, setImageVersion] = useState(0);
+  const [lastUploadedFile, setLastUploadedFile] = useState<File | null>(null);
   const [lastUploadedGif, setLastUploadedGif] = useState<Uint8Array | null>(null);
+  const [imageReport, setImageReport] = useState<string | null>(null);
+  const [sendProgress, setSendProgress] = useState<string | null>(null);
   const [savedDrawings, setSavedDrawings] = useState<SavedDrawing[]>(initialPrefs.savedDrawings);
 
   // Clock & Scoreboard state
@@ -346,49 +356,159 @@ export default function App() {
   };
 
   const handleClearCanvas = () => {
+    setLastUploadedFile(null);
     setLastUploadedGif(null);
+    setImageReport(null);
     setImageRgba(createEmptyRgba(matrixWidth, matrixHeight));
     setImageVersion((v) => v + 1);
     setPreviewMode('image');
   };
 
   const handleStampSprite = (sprite: PixelSprite) => {
+    setLastUploadedFile(null);
     setLastUploadedGif(null);
+    setImageReport(null);
     setImageRgba(stampSpriteToRgba(sprite, matrixWidth, matrixHeight));
     setImageVersion((v) => v + 1);
     setPreviewMode('image');
   };
 
   const handleGenerateRandom = () => {
+    setLastUploadedFile(null);
     setLastUploadedGif(null);
     const { rgba, hashLabel } = generateRandhashRgba(matrixWidth, matrixHeight);
     setImageRgba(rgba);
     setImageVersion((v) => v + 1);
+    setImageReport(`Generated blur art (${hashLabel}) → ${matrixWidth}×${matrixHeight} 24-bit RGB PNG`);
     setPreviewMode('image');
-    showNotice(`Generated blur art (${hashLabel})`, 'info');
   };
 
+  const applyUploadedFile = useCallback(
+    async (
+      file: File,
+      nextFit: FitMode,
+      nextQuality: ScaleQuality,
+      nextBright: number,
+      nextContrast: number,
+      resetAdjust = false
+    ) => {
+      try {
+        const b = resetAdjust ? 0 : nextBright;
+        const c = resetAdjust ? 0 : nextContrast;
+        if (resetAdjust) {
+          setImgBrightness(0);
+          setImgContrast(0);
+        }
+        const res = await processImageFileToMatrix(
+          file,
+          matrixWidth,
+          matrixHeight,
+          nextFit,
+          nextQuality,
+          b,
+          c
+        );
+        setLastUploadedFile(file);
+        setImageRgba(res.rgba);
+        setImageVersion((v) => v + 1);
+        setLastUploadedGif(res.isGif ? res.bytes : null);
+        setImageReport(res.report);
+        setPreviewMode('image');
+        showNotice(`Ready: ${res.isGif ? `${res.frameCount}-frame GIF89a` : '24-bit RGB PNG'}`, 'ok');
+      } catch (err) {
+        showNotice(err instanceof Error ? err.message : 'Failed to decode image.', 'err');
+      }
+    },
+    [matrixWidth, matrixHeight, showNotice]
+  );
+
   const handleUploadFile = async (file: File) => {
-    try {
-      const res = await processImageFileToMatrix(file, matrixWidth, matrixHeight, fitMode);
-      setImageRgba(res.rgba);
-      setImageVersion((v) => v + 1);
-      setLastUploadedGif(res.isGif ? res.pngBytes : null);
-      setPreviewMode('image');
-      showNotice(`Loaded ${file.name} (${matrixWidth}×${matrixHeight})`, 'info');
-    } catch (err) {
-      showNotice(err instanceof Error ? err.message : 'Failed to load image.', 'err');
-    }
+    await applyUploadedFile(file, fitMode, scaleQuality, 0, 0, true);
   };
+
+  // Re-process currently loaded image when Fit / Scale / Exposure / Contrast changes
+  useEffect(() => {
+    if (!lastUploadedFile) return;
+    const t = setTimeout(() => {
+      processImageFileToMatrix(
+        lastUploadedFile,
+        matrixWidth,
+        matrixHeight,
+        fitMode,
+        scaleQuality,
+        imgBrightness,
+        imgContrast
+      )
+        .then((res) => {
+          setImageRgba(res.rgba);
+          setImageVersion((v) => v + 1);
+          setLastUploadedGif(res.isGif ? res.bytes : null);
+          setImageReport(res.report);
+        })
+        .catch(() => {});
+    }, 80);
+    return () => clearTimeout(t);
+  }, [lastUploadedFile, matrixWidth, matrixHeight, fitMode, scaleQuality, imgBrightness, imgContrast]);
+
+  // Allow pasting any image directly from clipboard (Ctrl+V / Cmd+V)
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            setActiveTab('draw');
+            applyUploadedFile(file, fitMode, scaleQuality, 0, 0, true);
+            break;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [applyUploadedFile, fitMode, scaleQuality]);
 
   const handleSendDrawing = async () => {
     try {
       setPreviewMode('image');
+      if (sendMethod === 'pixels') {
+        const plans = buildDirectPixelPaintPlans(matrixWidth, matrixHeight, imageRgba);
+        setBusy(true);
+        setFunMode(true);
+        try {
+          for (let i = 0; i < plans.length; i++) {
+            setSendProgress(`Painting ${i}/${plans.length - 1}…`);
+            const res = await sessionRef.current!.sendPlan(plans[i]);
+            if (i === 0 || i === plans.length - 1) {
+              setLogs((prev) => [res.log, ...prev].slice(0, 40));
+            }
+            if (!res.result.success) {
+              showNotice(res.result.error ?? 'Failed during direct paint.', 'err');
+              return;
+            }
+          }
+          showNotice(
+            connected
+              ? `Painted ${plans.length - 1} pixels directly on board`
+              : `Simulated ${plans.length - 1} direct pixel writes`,
+            connected ? 'ok' : 'info'
+          );
+        } finally {
+          setSendProgress(null);
+          setBusy(false);
+        }
+        return;
+      }
+
       if (lastUploadedGif) {
         const plan = buildImageSendPlan(lastUploadedGif, true, imageSaveSlot);
         await execute(plan);
         return;
       }
+
       const pngBytes = await renderRgbaToPngBytes(matrixWidth, matrixHeight, imageRgba);
       const plan = buildImageSendPlan(pngBytes, false, imageSaveSlot);
       await execute(plan);
@@ -710,11 +830,22 @@ export default function App() {
                 onLiveSyncChange={handleToggleLiveSync}
                 fitMode={fitMode}
                 onFitModeChange={setFitMode}
+                scaleQuality={scaleQuality}
+                onScaleQualityChange={setScaleQuality}
+                sendMethod={sendMethod}
+                onSendMethodChange={setSendMethod}
+                imgBrightness={imgBrightness}
+                onImgBrightnessChange={setImgBrightness}
+                imgContrast={imgContrast}
+                onImgContrastChange={setImgContrast}
+                hasUploadedSource={Boolean(lastUploadedFile)}
+                imageReport={imageReport}
                 saveSlot={imageSaveSlot}
                 onSaveSlotChange={setImageSaveSlot}
                 hoverCoord={hoverCoord}
                 savedDrawings={savedDrawings}
                 busy={busy}
+                sendProgress={sendProgress}
                 onClear={handleClearCanvas}
                 onStampSprite={handleStampSprite}
                 onGenerateRandom={handleGenerateRandom}

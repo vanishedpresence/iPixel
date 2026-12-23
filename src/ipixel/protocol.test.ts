@@ -37,6 +37,13 @@ import {
   showSlotPlan,
 } from './protocol';
 import { generateRandhashRgba, packCharBitmap, renderFallbackGlyph } from './bitmapFont';
+import {
+  buildDirectPixelPaintPlans,
+  encodeRgbPngSync,
+  encodeSinglePaletteGif,
+  flattenRgbaToRgb,
+  inspectPngHeader,
+} from './encoders';
 
 test('crc32 matches standard IEEE 802.3 vector', () => {
   const bytes = new TextEncoder().encode('123456789');
@@ -211,4 +218,68 @@ test('packCharBitmap, chunkBytes, and generateRandhashRgba produce expected leng
   const hash = generateRandhashRgba(32, 16, 42);
   assert.equal(hash.rgba.length, 32 * 16 * 4);
   assert.equal(hash.hashLabel.length, 8);
+});
+
+test('flattenRgbaToRgb composites transparency onto solid black', () => {
+  const rgba = new Uint8ClampedArray([
+    255, 0, 0, 255, // opaque red
+    200, 100, 50, 0, // fully transparent -> black
+    200, 100, 0, 128, // ~50% alpha
+  ]);
+  const rgb = flattenRgbaToRgb(rgba);
+  assert.deepEqual(Array.from(rgb.slice(0, 6)), [255, 0, 0, 0, 0, 0]);
+  assert.ok(rgb[6] >= 99 && rgb[6] <= 101);
+  assert.ok(rgb[7] >= 49 && rgb[7] <= 51);
+  assert.equal(rgb[8], 0);
+});
+
+test('encodeRgbPngSync emits strict 24-bit RGB non-interlaced PNG with valid IHDR/IEND', () => {
+  const rgba = new Uint8ClampedArray(4 * 2 * 4);
+  rgba.set([255, 115, 22, 128], 0); // semi-transparent orange -> flattened opaque
+  const png = encodeRgbPngSync(4, 2, rgba);
+  const info = inspectPngHeader(png);
+  assert.equal(info.validSignature, true);
+  assert.equal(info.width, 4);
+  assert.equal(info.height, 2);
+  assert.equal(info.bitDepth, 8);
+  assert.equal(info.colorType, 2); // RGB (NO alpha!)
+  assert.equal(info.interlace, 0);
+  // Ends with IEND chunk marker
+  assert.deepEqual(Array.from(png.slice(png.length - 8, png.length - 4)), [73, 69, 78, 68]);
+});
+
+test('encodeSinglePaletteGif produces GIF89a with shared global palette and zero local color tables', () => {
+  const f1 = new Uint8ClampedArray(4 * 4 * 4);
+  const f2 = new Uint8ClampedArray(4 * 4 * 4);
+  f1.fill(255);
+  f2.set([255, 0, 0, 255], 0);
+  const gif = encodeSinglePaletteGif(4, 4, [
+    { rgba: f1, durationMs: 100 },
+    { rgba: f2, durationMs: 120 },
+  ]);
+  const sig = String.fromCharCode(...gif.slice(0, 6));
+  assert.equal(sig, 'GIF89a');
+  assert.equal(gif[10], 0xf7); // Global Color Table flag=1, 256 colors
+  assert.equal(gif[gif.length - 1], 0x3b); // GIF trailer
+  // Verify every Image Descriptor (0x2C) has packed byte 0x00 (no local color table)
+  let descriptorCount = 0;
+  for (let i = 0; i < gif.length - 9; i++) {
+    if (gif[i] === 0x2c && gif[i + 1] === 0 && gif[i + 2] === 0 && gif[i + 3] === 0 && gif[i + 4] === 0) {
+      assert.equal(gif[i + 9], 0x00);
+      descriptorCount++;
+    }
+  }
+  assert.ok(descriptorCount >= 2);
+});
+
+test('buildDirectPixelPaintPlans enables fun mode first and skips pitch-black pixels', () => {
+  const rgba = new Uint8ClampedArray(4 * 2 * 4);
+  rgba.set([255, 0, 128, 255], 0); // (0,0) lit
+  rgba.set([0, 255, 0, 255], (1 * 4 + 3) * 4); // (3,1) lit
+  rgba.set([255, 255, 255, 0], 4); // (1,0) transparent -> skipped
+  const plans = buildDirectPixelPaintPlans(4, 2, rgba);
+  assert.equal(plans[0].id, 'set_fun_mode');
+  assert.equal(plans.length, 3); // fun_mode + 2 lit pixels
+  assert.deepEqual(Array.from(plans[1].windows[0].data), [10, 0, 5, 1, 0, 255, 0, 128, 0, 0]);
+  assert.deepEqual(Array.from(plans[2].windows[0].data), [10, 0, 5, 1, 0, 0, 255, 0, 3, 1]);
 });

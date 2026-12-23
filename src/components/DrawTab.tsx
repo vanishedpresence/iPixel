@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import {
   Eraser,
   Paintbrush,
@@ -10,10 +10,12 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import type { FitMode, ScaleQuality } from '../ipixel/bitmapFont';
 import { COLOR_SWATCHES, STARTER_SPRITES, type PixelSprite } from '../ipixel/presets';
 import type { SavedDrawing } from '../ipixel/storage';
 
 export type DrawTool = 'brush' | 'eraser' | 'eyedropper';
+export type SendMethod = 'image' | 'pixels';
 
 interface DrawTabProps {
   tool: DrawTool;
@@ -22,13 +24,24 @@ interface DrawTabProps {
   onBrushColorChange: (hex: string) => void;
   liveSync: boolean;
   onLiveSyncChange: (enabled: boolean) => void;
-  fitMode: 'crop' | 'fit';
-  onFitModeChange: (mode: 'crop' | 'fit') => void;
+  fitMode: FitMode;
+  onFitModeChange: (mode: FitMode) => void;
+  scaleQuality: ScaleQuality;
+  onScaleQualityChange: (q: ScaleQuality) => void;
+  sendMethod: SendMethod;
+  onSendMethodChange: (method: SendMethod) => void;
+  imgBrightness: number;
+  onImgBrightnessChange: (val: number) => void;
+  imgContrast: number;
+  onImgContrastChange: (val: number) => void;
+  hasUploadedSource: boolean;
+  imageReport: string | null;
   saveSlot: number;
   onSaveSlotChange: (slot: number) => void;
   hoverCoord: { x: number; y: number } | null;
   savedDrawings: SavedDrawing[];
   busy: boolean;
+  sendProgress: string | null;
   onClear: () => void;
   onStampSprite: (sprite: PixelSprite) => void;
   onGenerateRandom: () => void;
@@ -48,11 +61,22 @@ export function DrawTab({
   onLiveSyncChange,
   fitMode,
   onFitModeChange,
+  scaleQuality,
+  onScaleQualityChange,
+  sendMethod,
+  onSendMethodChange,
+  imgBrightness,
+  onImgBrightnessChange,
+  imgContrast,
+  onImgContrastChange,
+  hasUploadedSource,
+  imageReport,
   saveSlot,
   onSaveSlotChange,
   hoverCoord,
   savedDrawings,
   busy,
+  sendProgress,
   onClear,
   onStampSprite,
   onGenerateRandom,
@@ -63,9 +87,25 @@ export function DrawTab({
   onDeleteDrawing,
 }: DrawTabProps) {
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) onUploadFile(file);
+  };
 
   return (
-    <div className="space-y-6">
+    <div
+      className="space-y-6"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={handleDrop}
+    >
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-neutral-300 truncate">
           Tap the matrix above to paint pixels.
@@ -166,73 +206,168 @@ export function DrawTab({
         </div>
       </div>
 
-      {/* Quick actions: Sprites, Random Art, Image/GIF Upload */}
+      {/* Universal Image Upload */}
       <div className="space-y-3 border-t border-white/8 pt-5">
-        <span className="text-sm font-medium text-neutral-200 block">Stamps and media</span>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {STARTER_SPRITES.map((sprite) => (
-            <button
-              key={sprite.id}
-              type="button"
-              onClick={() => onStampSprite(sprite)}
-              className="min-h-[44px] rounded-xl bg-[#1b2027] px-3 text-sm font-medium text-neutral-200 hover:bg-[#232933] transition-colors"
-            >
-              {sprite.label}
-            </button>
-          ))}
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-medium text-neutral-200">Upload any image or GIF</span>
+          <span className="text-xs text-neutral-500">Auto-normalized for iPixel</span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) onUploadFile(f);
-              e.target.value = '';
-            }}
-          />
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onUploadFile(f);
+            e.target.value = '';
+          }}
+        />
+
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#14171c] px-4 text-sm font-medium text-neutral-100 hover:bg-[#1b2027] transition-colors whitespace-nowrap"
+            className={`flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl border px-4 text-sm font-medium transition-colors whitespace-nowrap ${
+              dragging
+                ? 'border-orange-500 bg-orange-500/15 text-orange-200'
+                : 'border-white/12 bg-[#14171c] text-neutral-100 hover:bg-[#1b2027]'
+            }`}
           >
             <Upload className="h-4 w-4" />
-            <span>Upload Image / GIF</span>
+            <span>{dragging ? 'Drop image here' : 'Upload Image / GIF'}</span>
           </button>
           <button
             type="button"
             onClick={onGenerateRandom}
-            className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#14171c] px-4 text-sm font-medium text-neutral-100 hover:bg-[#1b2027] transition-colors whitespace-nowrap"
+            className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-white/12 bg-[#14171c] px-4 text-sm font-medium text-neutral-100 hover:bg-[#1b2027] transition-colors whitespace-nowrap"
           >
             <Shuffle className="h-4 w-4" />
             <span>Random Art</span>
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+        {imageReport && (
+          <p className="rounded-lg border border-white/8 bg-[#14171c] px-3 py-2 font-mono text-[11px] leading-relaxed text-emerald-300">
+            {imageReport}
+          </p>
+        )}
+
+        {/* Fit / Scaling / Brightness controls */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-neutral-400">Fit</span>
+            <div className="flex rounded-lg bg-[#14171c] p-0.5">
+              {(['crop', 'fit', 'stretch'] as FitMode[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => onFitModeChange(m)}
+                  className={`min-h-[32px] rounded-md px-2.5 text-xs font-medium capitalize transition-colors ${
+                    fitMode === m ? 'bg-[#262c36] text-white' : 'text-neutral-400 hover:text-neutral-200'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-neutral-400">Scale</span>
+            <div className="flex rounded-lg bg-[#14171c] p-0.5">
+              {(['smooth', 'crisp'] as ScaleQuality[]).map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => onScaleQualityChange(q)}
+                  className={`min-h-[32px] rounded-md px-3 text-xs font-medium capitalize transition-colors ${
+                    scaleQuality === q ? 'bg-[#262c36] text-white' : 'text-neutral-400 hover:text-neutral-200'
+                  }`}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {hasUploadedSource && (
+          <div className="grid grid-cols-2 gap-4 pt-1">
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs text-neutral-400">
+                <label htmlFor="img-brightness">Exposure</label>
+                <span className="font-mono tabular-nums">
+                  {imgBrightness > 0 ? `+${imgBrightness}` : imgBrightness}
+                </span>
+              </div>
+              <input
+                id="img-brightness"
+                type="range"
+                min={-60}
+                max={60}
+                value={imgBrightness}
+                onChange={(e) => onImgBrightnessChange(Number(e.target.value))}
+                className="hw-slider"
+              />
+            </div>
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs text-neutral-400">
+                <label htmlFor="img-contrast">Contrast</label>
+                <span className="font-mono tabular-nums">
+                  {imgContrast > 0 ? `+${imgContrast}` : imgContrast}
+                </span>
+              </div>
+              <input
+                id="img-contrast"
+                type="range"
+                min={-50}
+                max={80}
+                value={imgContrast}
+                onChange={(e) => onImgContrastChange(Number(e.target.value))}
+                className="hw-slider"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Quick starter stamps */}
+        <div className="grid grid-cols-4 gap-2 pt-1">
+          {STARTER_SPRITES.map((sprite) => (
+            <button
+              key={sprite.id}
+              type="button"
+              onClick={() => onStampSprite(sprite)}
+              className="min-h-[40px] rounded-xl bg-[#1b2027] px-2 text-xs sm:text-sm font-medium text-neutral-200 hover:bg-[#232933] transition-colors"
+            >
+              {sprite.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Send mode + Live sync */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="flex items-center gap-2">
-            <span className="text-xs text-neutral-400">Import fit:</span>
+            <span className="text-xs text-neutral-400">Method:</span>
             <div className="flex rounded-lg bg-[#14171c] p-0.5">
               <button
                 type="button"
-                onClick={() => onFitModeChange('crop')}
-                className={`min-h-[32px] rounded-md px-3 text-xs font-medium transition-colors ${
-                  fitMode === 'crop' ? 'bg-[#262c36] text-white' : 'text-neutral-400 hover:text-neutral-200'
+                onClick={() => onSendMethodChange('image')}
+                className={`min-h-[32px] rounded-md px-2.5 text-xs font-medium transition-colors ${
+                  sendMethod === 'image' ? 'bg-[#262c36] text-white' : 'text-neutral-400 hover:text-neutral-200'
                 }`}
               >
-                Crop
+                RGB PNG / GIF
               </button>
               <button
                 type="button"
-                onClick={() => onFitModeChange('fit')}
-                className={`min-h-[32px] rounded-md px-3 text-xs font-medium transition-colors ${
-                  fitMode === 'fit' ? 'bg-[#262c36] text-white' : 'text-neutral-400 hover:text-neutral-200'
+                onClick={() => onSendMethodChange('pixels')}
+                className={`min-h-[32px] rounded-md px-2.5 text-xs font-medium transition-colors ${
+                  sendMethod === 'pixels' ? 'bg-[#262c36] text-white' : 'text-neutral-400 hover:text-neutral-200'
                 }`}
               >
-                Fit
+                Force Pixels
               </button>
             </div>
           </div>
@@ -244,7 +379,7 @@ export function DrawTab({
               onChange={(e) => onLiveSyncChange(e.target.checked)}
               className="h-4 w-4 accent-orange-500"
             />
-            <span>Live pixel sync (Fun mode)</span>
+            <span>Live paint</span>
           </label>
         </div>
       </div>
@@ -258,12 +393,12 @@ export function DrawTab({
           className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-orange-500 px-5 py-3 text-sm font-semibold text-neutral-950 transition-all hover:bg-orange-400 active:scale-[0.99] disabled:opacity-50"
         >
           <Send className="h-4 w-4" />
-          <span>{busy ? 'Sending…' : 'Send Drawing'}</span>
+          <span>{sendProgress ?? (busy ? 'Sending…' : sendMethod === 'pixels' ? 'Force Paint to Board' : 'Send Image to Board')}</span>
         </button>
         <input
           type="number"
           aria-label="Save slot"
-          title="ROM slot (0 = temporary)"
+          title="ROM slot (0 = display now)"
           min={0}
           max={255}
           value={saveSlot}
