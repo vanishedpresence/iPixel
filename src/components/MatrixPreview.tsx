@@ -532,8 +532,7 @@ export function MatrixPreview({
         style={{
           opacity: glowOpacity,
           background:
-            'radial-gradient(65% 70% at 50% 50%, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.05) 52%, transparent 78%)',
-          filter: 'blur(24px)',
+            'radial-gradient(72% 78% at 50% 50%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.06) 44%, rgba(255, 255, 255, 0.015) 68%, transparent 86%)',
         }}
       />
       <div

@@ -21,6 +21,7 @@ import {
   GlassSegmented,
   GlassSlider,
   GlassSwitch,
+  setGlassQuality,
 } from '@zakisheriff/liquid-glass';
 import {
   detectAvailableTransport,
@@ -80,6 +81,13 @@ import {
   type BoardSnapshot,
   type SavedScene,
 } from './ipixel/restore';
+import {
+  applyGlassTierToDocument,
+  detectGlassTier,
+  readBrowserSignals,
+  resolveGlassTier,
+  type GlassTierPreference,
+} from './ipixel/perfTier';
 import { loadPrefs, savePrefs, type SavedDrawing } from './ipixel/storage';
 import { ClockTab } from './components/ClockTab';
 import { ConnectModal } from './components/ConnectModal';
@@ -123,6 +131,9 @@ export default function App() {
   const [autoRestore, setAutoRestore] = useState(initialPrefs.autoRestore);
   const [autoReconnect, setAutoReconnect] = useState(initialPrefs.autoReconnect);
   const [syncClockOnConnect, setSyncClockOnConnect] = useState(initialPrefs.syncClockOnConnect);
+  const [glassTierPref, setGlassTierPref] = useState<GlassTierPreference>(initialPrefs.glassTierPref);
+  const glassDetection = useMemo(() => detectGlassTier(readBrowserSignals()), []);
+  const activeGlassTier = resolveGlassTier(glassTierPref, glassDetection);
   const [reconnecting, setReconnecting] = useState(false);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [restoring, setRestoring] = useState(false);
@@ -312,6 +323,11 @@ export default function App() {
     };
   }, [imageVersion]);
 
+  // Keep <html data-glass-tier> and @zakisheriff/liquid-glass quality in sync
+  useEffect(() => {
+    applyGlassTierToDocument(activeGlassTier, setGlassQuality);
+  }, [activeGlassTier]);
+
   // Persist prefs, active canvas, last-sent board state, and saved scenes
   useEffect(() => {
     savePrefs({
@@ -323,6 +339,7 @@ export default function App() {
       autoRestore,
       autoReconnect,
       syncClockOnConnect,
+      glassTierPref,
       lastText: text,
       lastColor: textColor,
       lastDeviceName,
@@ -348,6 +365,7 @@ export default function App() {
     autoRestore,
     autoReconnect,
     syncClockOnConnect,
+    glassTierPref,
     text,
     textColor,
     lastDeviceName,
@@ -1483,7 +1501,7 @@ export default function App() {
       </div>
 
       {/* 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#09090b]/60 backdrop-blur-md pt-safe">
+      <header className="ipx-topbar sticky top-0 z-30 border-b border-white/10 pt-safe">
         <div className="mx-auto flex h-[52px] md:h-[60px] max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:gap-8">
           <a
             href="#top"
@@ -1884,6 +1902,10 @@ export default function App() {
                 }}
                 onExportBackup={handleExportBackup}
                 onImportBackup={handleImportBackup}
+                glassTierPref={glassTierPref}
+                activeGlassTier={activeGlassTier}
+                glassDetection={glassDetection}
+                onGlassTierPrefChange={setGlassTierPref}
                 logs={logs}
                 onClearLogs={() => setLogs([])}
                 onOpenConnect={() => setConnectOpen(true)}

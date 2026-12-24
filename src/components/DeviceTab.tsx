@@ -18,6 +18,13 @@ import {
   IPIXEL_WRITE_UUID,
 } from '../ipixel/constants';
 import type { CommandLogEntry, TransportKind } from '../ipixel/bleTransport';
+import {
+  describeGlassTier,
+  getGlassTierLabel,
+  type GlassTier,
+  type GlassTierDetection,
+  type GlassTierPreference,
+} from '../ipixel/perfTier';
 import type { DeviceInfo } from '../ipixel/protocol';
 import { describeSnapshot, formatRelativeTime, type BoardSnapshot } from '../ipixel/restore';
 
@@ -45,11 +52,22 @@ interface DeviceTabProps {
   onRestoreNow: () => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
+  glassTierPref: GlassTierPreference;
+  activeGlassTier: GlassTier;
+  glassDetection: GlassTierDetection;
+  onGlassTierPrefChange: (pref: GlassTierPreference) => void;
   logs: CommandLogEntry[];
   onClearLogs: () => void;
   onOpenConnect: () => void;
   onDisconnect: () => void;
 }
+
+const GLASS_TIER_OPTIONS: Array<{ id: GlassTierPreference; label: string }> = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'ultra', label: 'Full' },
+  { id: 'balanced', label: 'Balanced' },
+  { id: 'lite', label: 'Lite' },
+];
 
 const LOCAL_BUILD_CMD = 'npm install && npm run build && npx cap sync android && cd android && ./gradlew assembleDebug';
 
@@ -77,6 +95,10 @@ export function DeviceTab({
   onRestoreNow,
   onExportBackup,
   onImportBackup,
+  glassTierPref,
+  activeGlassTier,
+  glassDetection,
+  onGlassTierPrefChange,
   logs,
   onClearLogs,
   onOpenConnect,
@@ -315,10 +337,49 @@ export function DeviceTab({
         </div>
       </section>
 
+      {/* Display & Liquid Glass Optimization */}
+      <section className="space-y-3 border-t border-white/10 pt-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="font-display text-base font-semibold text-zinc-100">
+            Display &amp; Performance
+          </h3>
+          <span className="font-mono text-[11px] text-zinc-400">
+            {glassDetection.deviceLabel} · {getGlassTierLabel(activeGlassTier)}
+          </span>
+        </div>
+        <div className="rounded-2xl border border-white/12 bg-white/[0.03] p-3.5 space-y-2.5">
+          <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Liquid Glass performance tier">
+            {GLASS_TIER_OPTIONS.map((opt) => {
+              const active = glassTierPref === opt.id;
+              return (
+                <GlassButton
+                  key={opt.id}
+                  type="button"
+                  size="sm"
+                  variant={active ? 'filled' : 'glass'}
+                  tint="#f4f4f5"
+                  aria-pressed={active}
+                  onClick={() => onGlassTierPrefChange(opt.id)}
+                  style={{ width: '100%', paddingInline: '6px', fontSize: '12px' }}
+                >
+                  {opt.label}
+                </GlassButton>
+              );
+            })}
+          </div>
+          <p className="text-xs leading-relaxed text-zinc-400">
+            {describeGlassTier(activeGlassTier)}
+            {glassTierPref === 'auto' ? ` (Auto: ${glassDetection.reason})` : ''}
+          </p>
+        </div>
+      </section>
+
       {/* Matrix dimensions selector */}
       <section className="space-y-3 border-t border-white/10 pt-6">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="font-display text-base font-semibold text-zinc-100">Board Resolution</h3>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+          <h3 className="font-display text-base font-semibold text-zinc-100 whitespace-nowrap">
+            Board Resolution
+          </h3>
           <span className="text-xs text-zinc-400">Updates automatically on connect</span>
         </div>
         <div className="grid grid-cols-5 gap-1.5">

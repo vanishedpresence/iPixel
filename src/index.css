@@ -125,34 +125,51 @@ body {
   -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, #000 35%, transparent 100%);
 }
 
+.ipx-topbar {
+  background-color: rgba(9, 9, 11, 0.62);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+}
+
 .ambient-orb {
   position: absolute;
   border-radius: 9999px;
-  filter: blur(90px);
-  opacity: 0.34;
+  opacity: 0.42;
   will-change: transform;
   transform: translate3d(0, 0, 0);
 }
 
 .ambient-orb-1 {
-  width: 34vw;
-  height: 34vw;
-  min-width: 260px;
-  min-height: 260px;
-  top: -10%;
-  left: -6%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0) 70%);
+  width: 48vw;
+  height: 48vw;
+  min-width: 340px;
+  min-height: 340px;
+  top: -16%;
+  left: -12%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.06) 34%,
+    rgba(255, 255, 255, 0.015) 60%,
+    rgba(255, 255, 255, 0) 74%
+  );
   animation: orb-drift-a 20s ease-in-out infinite alternate;
 }
 
 .ambient-orb-2 {
-  width: 30vw;
-  height: 30vw;
-  min-width: 240px;
-  min-height: 240px;
-  top: 26%;
-  right: -8%;
-  background: radial-gradient(circle, rgba(228, 228, 231, 0.2) 0%, rgba(228, 228, 231, 0) 70%);
+  width: 42vw;
+  height: 42vw;
+  min-width: 300px;
+  min-height: 300px;
+  top: 20%;
+  right: -12%;
+  background: radial-gradient(
+    circle,
+    rgba(228, 228, 231, 0.11) 0%,
+    rgba(228, 228, 231, 0.045) 36%,
+    rgba(228, 228, 231, 0.012) 60%,
+    rgba(228, 228, 231, 0) 74%
+  );
   animation: orb-drift-b 24s ease-in-out infinite alternate;
 }
 
@@ -268,6 +285,175 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ==========================================================================
+   Adaptive Liquid Glass Performance Tiers (Android / Low-RAM / Legacy GPU)
+   Preserves the exact clear specular glass look while slashing GPU blur passes.
+   ========================================================================== */
+
+/* Balanced tier (Android 11–12 / mid-range): keep light blur on main floating
+   surfaces only, eliminate nested blurs inside cards and resting SVG filters. */
+html[data-glass-tier="balanced"] .lg-card .lg-button:not(.lg-button--filled),
+html[data-glass-tier="balanced"] .lg-card .glass-field,
+html[data-glass-tier="balanced"] .lg-card .lg-glass:not(.lg-track__glass) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html[data-glass-tier="balanced"] .lg-card .lg-button:not(.lg-button--filled):not(:disabled) {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.085) 0%,
+    rgba(255, 255, 255, 0.025) 48%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.07),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
+    0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+html[data-glass-tier="balanced"] .lg-card .glass-field {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.05) 0%,
+    rgba(255, 255, 255, 0.02) 100%
+  );
+}
+
+html[data-glass-tier="balanced"] .ipx-topbar {
+  background-color: rgba(9, 9, 11, 0.78);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+
+html[data-glass-tier="balanced"] .lg-card--clear.lg-glass {
+  --lg-glass-blur: 2px;
+}
+
+/* Lite tier (Android <= 10, older WebView, low RAM, legacy mobile GPU):
+   ZERO backdrop-filter and ZERO SVG feDisplacementMap anywhere.
+   Multi-layer optical specular gradients + asymmetric rim highlights look
+   virtually identical to clear Liquid Glass on dark #09090b at a locked 60fps. */
+html[data-glass-tier="lite"] [data-lg-refract] {
+  --lg-filter: none !important;
+}
+
+html[data-glass-tier="lite"] .lg-glass,
+html[data-glass-tier="lite"] .lg-glass.lg-glass--host::before,
+html[data-glass-tier="lite"] .glass-field,
+html[data-glass-tier="lite"] .ipx-topbar {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html[data-glass-tier="lite"] .ambient-orb {
+  animation: none !important;
+  will-change: auto;
+  opacity: 0.46;
+}
+
+/* Free GPU VRAM on older phones by releasing idle will-change promotion */
+html[data-glass-tier="lite"] .lg-button:not([data-pressed]),
+html[data-glass-tier="lite"] .lg-input__field {
+  will-change: auto;
+}
+
+html[data-glass-tier="lite"] .ipx-topbar {
+  background: linear-gradient(
+    180deg,
+    rgba(16, 16, 19, 0.86) 0%,
+    rgba(9, 9, 11, 0.82) 100%
+  );
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+html[data-glass-tier="lite"] .lg-card--clear.lg-glass {
+  background-color: rgba(18, 18, 21, 0.56);
+  background-image:
+    radial-gradient(120% 75% at 15% 0%, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 58%),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.055) 0%,
+      rgba(255, 255, 255, 0.015) 38%,
+      rgba(255, 255, 255, 0.008) 72%,
+      rgba(255, 255, 255, 0.03) 100%
+    );
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 14px 36px rgba(0, 0, 0, 0.52);
+}
+
+html[data-glass-tier="lite"] .lg-button:not(.lg-button--filled) {
+  background-color: rgba(255, 255, 255, 0.042);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.095) 0%,
+    rgba(255, 255, 255, 0.025) 48%,
+    rgba(255, 255, 255, 0.045) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
+    0 4px 12px rgba(0, 0, 0, 0.34);
+}
+
+html[data-glass-tier="lite"] .lg-button--clear:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.025);
+}
+
+html[data-glass-tier="lite"] .lg-button:not(.lg-button--filled)[data-pressed] {
+  background-color: rgba(255, 255, 255, 0.13);
+}
+
+html[data-glass-tier="lite"] .lg-track__glass.lg-glass {
+  background-color: rgba(18, 18, 21, 0.86);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.095) 0%,
+    rgba(255, 255, 255, 0.025) 52%,
+    rgba(255, 255, 255, 0.045) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.07),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.18),
+    0 12px 30px rgba(0, 0, 0, 0.62);
+}
+
+html[data-glass-tier="lite"] .lg-track--tabbar > .lg-track__glass.lg-glass {
+  background-color: rgba(15, 15, 18, 0.92);
+}
+
+html[data-glass-tier="lite"] .lg-sheet.lg-glass {
+  background-color: rgba(16, 16, 19, 0.9);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.075) 0%,
+    rgba(255, 255, 255, 0.015) 35%,
+    rgba(255, 255, 255, 0.03) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 -8px 40px rgba(0, 0, 0, 0.65);
+}
+
+html[data-glass-tier="lite"] .glass-field {
+  background-color: rgba(20, 20, 23, 0.58);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.055) 0%,
+    rgba(255, 255, 255, 0.018) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 4px 14px rgba(0, 0, 0, 0.28);
 }
 
 /* Subtle scrollbar */

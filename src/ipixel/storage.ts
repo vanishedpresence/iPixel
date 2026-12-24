@@ -3,6 +3,7 @@
  * active canvas pixels, and last-sent board state for automatic restore on reconnect.
  */
 
+import type { GlassTierPreference } from './perfTier';
 import type { BoardSnapshot, SavedScene } from './restore';
 
 const STORAGE_KEY = 'ipixel_controller_state_v1';
@@ -26,6 +27,7 @@ export interface PersistedPrefs {
   autoRestore: boolean;
   autoReconnect: boolean;
   syncClockOnConnect: boolean;
+  glassTierPref: GlassTierPreference;
   lastText: string;
   lastColor: string;
   lastDeviceName: string;
@@ -52,6 +54,7 @@ export const DEFAULT_PREFS: PersistedPrefs = {
   autoRestore: true,
   autoReconnect: true,
   syncClockOnConnect: true,
+  glassTierPref: 'auto',
   lastText: 'HELLO IPIXEL',
   lastColor: '#ffffff',
   lastDeviceName: '',
@@ -82,6 +85,13 @@ export function loadPrefs(): PersistedPrefs {
         Array.isArray(parsed.rhythmLevels) && parsed.rhythmLevels.length === 11
           ? parsed.rhythmLevels
           : DEFAULT_PREFS.rhythmLevels,
+      glassTierPref:
+        parsed.glassTierPref === 'auto' ||
+        parsed.glassTierPref === 'ultra' ||
+        parsed.glassTierPref === 'balanced' ||
+        parsed.glassTierPref === 'lite'
+          ? parsed.glassTierPref
+          : 'auto',
       savedScenes: Array.isArray(parsed.savedScenes) ? parsed.savedScenes : [],
       savedDrawings: Array.isArray(parsed.savedDrawings) ? parsed.savedDrawings : [],
       lastSnapshot:
