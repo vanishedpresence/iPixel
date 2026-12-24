@@ -1,6 +1,9 @@
 /**
- * Lightweight localStorage persistence for user preferences and saved drawings.
+ * Lightweight localStorage persistence for user preferences, saved scenes,
+ * active canvas pixels, and last-sent board state for automatic restore on reconnect.
  */
+
+import type { BoardSnapshot, SavedScene } from './restore';
 
 const STORAGE_KEY = 'ipixel_controller_state_v1';
 
@@ -20,9 +23,23 @@ export interface PersistedPrefs {
   brightness: number;
   orientation: number;
   writeWithResponse: boolean;
+  autoRestore: boolean;
+  autoReconnect: boolean;
+  syncClockOnConnect: boolean;
   lastText: string;
   lastColor: string;
   lastDeviceName: string;
+  lastDeviceId: string;
+  clockStyle: number;
+  showDate: boolean;
+  format24: boolean;
+  scoreP1: number;
+  scoreP2: number;
+  rhythmStyle: number;
+  rhythmLevels: number[];
+  activeCanvasDataUrl: string;
+  lastSnapshot: BoardSnapshot | null;
+  savedScenes: SavedScene[];
   savedDrawings: SavedDrawing[];
 }
 
@@ -32,9 +49,23 @@ export const DEFAULT_PREFS: PersistedPrefs = {
   brightness: 75,
   orientation: 0,
   writeWithResponse: false,
+  autoRestore: true,
+  autoReconnect: true,
+  syncClockOnConnect: true,
   lastText: 'HELLO IPIXEL',
-  lastColor: '#f97316',
+  lastColor: '#ffffff',
   lastDeviceName: '',
+  lastDeviceId: '',
+  clockStyle: 0,
+  showDate: true,
+  format24: true,
+  scoreP1: 12,
+  scoreP2: 8,
+  rhythmStyle: 0,
+  rhythmLevels: [4, 7, 11, 14, 10, 6, 9, 13, 8, 5, 3],
+  activeCanvasDataUrl: '',
+  lastSnapshot: null,
+  savedScenes: [],
   savedDrawings: [],
 };
 
@@ -47,7 +78,16 @@ export function loadPrefs(): PersistedPrefs {
     return {
       ...DEFAULT_PREFS,
       ...parsed,
+      rhythmLevels:
+        Array.isArray(parsed.rhythmLevels) && parsed.rhythmLevels.length === 11
+          ? parsed.rhythmLevels
+          : DEFAULT_PREFS.rhythmLevels,
+      savedScenes: Array.isArray(parsed.savedScenes) ? parsed.savedScenes : [],
       savedDrawings: Array.isArray(parsed.savedDrawings) ? parsed.savedDrawings : [],
+      lastSnapshot:
+        parsed.lastSnapshot && typeof parsed.lastSnapshot === 'object'
+          ? parsed.lastSnapshot
+          : null,
     };
   } catch {
     return DEFAULT_PREFS;
@@ -59,6 +99,18 @@ export function savePrefs(prefs: PersistedPrefs): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
   } catch {
-    // Ignore storage quota errors gracefully
+    // Quota fallback: drop heavy GIF bytes from lastSnapshot so critical settings still persist
+    try {
+      const lighter: PersistedPrefs = {
+        ...prefs,
+        lastSnapshot:
+          prefs.lastSnapshot?.content.kind === 'gif'
+            ? { ...prefs.lastSnapshot, content: { kind: 'none' } }
+            : prefs.lastSnapshot,
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(lighter));
+    } catch {
+      // Ignore storage quota errors gracefully
+    }
   }
 }

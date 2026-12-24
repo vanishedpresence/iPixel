@@ -164,6 +164,7 @@ interface NavigatorWithBluetooth {
       optionalServices?: string[];
       acceptAllDevices?: boolean;
     }): Promise<WebBleDevice>;
+    getDevices?: () => Promise<WebBleDevice[]>;
   };
 }
 
@@ -194,7 +195,7 @@ export class IPixelBleSession {
   private chunkSize = DEFAULT_CHUNK_SIZE;
   private ackWaiter = createAckWaiter();
   private connected = false;
-  private onDisconnectCb: (() => void) | null = null;
+  private onDisconnectCb: ((unexpected: boolean) => void) | null = null;
 
   // Web Bluetooth handles
   private wbDevice: WebBleDevice | null = null;
@@ -207,7 +208,7 @@ export class IPixelBleSession {
   // Queue so BLE writes never interleave/corrupt frames
   private queue: Promise<unknown> = Promise.resolve();
 
-  setOnDisconnect(cb: (() => void) | null): void {
+  setOnDisconnect(cb: ((unexpected: boolean) => void) | null): void {
     this.onDisconnectCb = cb;
   }
 
@@ -320,33 +321,24 @@ export class IPixelBleSession {
     return info;
   }
 
-  async connectWebBluetooth(acceptAll = false): Promise<{
+  /** Reconnect directly to a previously paired Android BLE board by ID (ideal after unplug/replug). */
+  async reconnectNativeById(deviceId: string, deviceName: string): Promise<DeviceInfo> {
+    return this.connectNative({ id: deviceId, name: deviceName });
+  }
+
+  private async attachWebBluetoothDevice(device: WebBleDevice): Promise<{
+    deviceId: string;
     deviceName: string;
     deviceInfo: DeviceInfo;
   }> {
-    await this.disconnect();
-    const nav = navigator as NavigatorWithBluetooth;
-    if (!nav.bluetooth) {
-      throw new Error('Web Bluetooth is not supported in this browser. Use Chrome/Edge or the Android APK.');
-    }
-
-    const requestOptions = acceptAll
-      ? {
-          acceptAllDevices: true,
-          optionalServices: [IPIXEL_SERVICE_UUID],
-        }
-      : {
-          filters: [{ namePrefix: 'LED' }, { services: [IPIXEL_SERVICE_UUID] }],
-          optionalServices: [IPIXEL_SERVICE_UUID],
-        };
-
-    const device = await nav.bluetooth.requestDevice(requestOptions);
     if (!device.gatt) {
       throw new Error('Selected Bluetooth device does not expose GATT.');
     }
 
     device.addEventListener('gattserverdisconnected', () => {
-      this.handleUnexpectedDisconnect();
+      if (this.wbDevice === device) {
+        this.handleUnexpectedDisconnect();
+      }
     });
 
     const server = await device.gatt.connect();
@@ -373,13 +365,59 @@ export class IPixelBleSession {
     this.wbNotifyChar = notifyChar;
     this.deviceId = device.id;
     this.deviceName = device.name || 'iPixel LED Matrix';
-    // Web Bluetooth on many hosts allows up to 244 bytes; fallback happens automatically on error
     this.chunkSize = DEFAULT_CHUNK_SIZE;
     this.connected = true;
 
     const info = await this.fetchDeviceInfoSafe();
     this.deviceInfo = info;
-    return { deviceName: this.deviceName, deviceInfo: info };
+    return { deviceId: device.id, deviceName: this.deviceName, deviceInfo: info };
+  }
+
+  async connectWebBluetooth(acceptAll = false): Promise<{
+    deviceId: string;
+    deviceName: string;
+    deviceInfo: DeviceInfo;
+  }> {
+    await this.disconnect();
+    const nav = navigator as NavigatorWithBluetooth;
+    if (!nav.bluetooth) {
+      throw new Error('Web Bluetooth is not supported in this browser. Use Chrome/Edge or the Android APK.');
+    }
+
+    const requestOptions = acceptAll
+      ? {
+          acceptAllDevices: true,
+          optionalServices: [IPIXEL_SERVICE_UUID],
+        }
+      : {
+          filters: [{ namePrefix: 'LED' }, { services: [IPIXEL_SERVICE_UUID] }],
+          optionalServices: [IPIXEL_SERVICE_UUID],
+        };
+
+    const device = await nav.bluetooth.requestDevice(requestOptions);
+    return this.attachWebBluetoothDevice(device);
+  }
+
+  /** Attempt silent Web Bluetooth reconnection via getDevices() when browser grants persistent access. */
+  async tryReconnectWebBluetooth(savedDeviceId?: string, savedName?: string): Promise<{
+    deviceId: string;
+    deviceName: string;
+    deviceInfo: DeviceInfo;
+  } | null> {
+    const nav = typeof navigator !== 'undefined' ? (navigator as NavigatorWithBluetooth) : null;
+    if (!nav?.bluetooth?.getDevices) return null;
+    try {
+      const devices = await nav.bluetooth.getDevices();
+      const target =
+        devices.find((d) => savedDeviceId && d.id === savedDeviceId) ??
+        devices.find((d) => savedName && d.name === savedName) ??
+        devices.find((d) => d.name?.toUpperCase().includes('LED'));
+      if (!target) return null;
+      await this.disconnect();
+      return await this.attachWebBluetoothDevice(target);
+    } catch {
+      return null;
+    }
   }
 
   private async fetchDeviceInfoSafe(): Promise<DeviceInfo> {
@@ -424,11 +462,14 @@ export class IPixelBleSession {
   }
 
   private handleUnexpectedDisconnect(): void {
+    if (!this.connected) return;
     this.connected = false;
     this.wbDevice = null;
     this.wbWriteChar = null;
     this.wbNotifyChar = null;
-    this.onDisconnectCb?.();
+    this.ackWaiter.reset();
+    this.queue = Promise.resolve();
+    this.onDisconnectCb?.(true);
   }
 
   async disconnect(): Promise<void> {
@@ -459,6 +500,8 @@ export class IPixelBleSession {
     this.deviceId = null;
     this.deviceName = null;
     this.deviceInfo = null;
+    this.ackWaiter.reset();
+    this.queue = Promise.resolve();
   }
 
   private async writeChunkRaw(chunk: Uint8Array): Promise<void> {
@@ -490,6 +533,15 @@ export class IPixelBleSession {
     throw new Error('No active BLE connection.');
   }
 
+  private async writeChunkWithRetry(chunk: Uint8Array): Promise<void> {
+    try {
+      await this.writeChunkRaw(chunk);
+    } catch {
+      await new Promise((r) => setTimeout(r, 30));
+      await this.writeChunkRaw(chunk);
+    }
+  }
+
   private async executePlanInternal(
     plan: SendPlan,
     timeoutMs: number = DEFAULT_ACK_TIMEOUT_MS
@@ -509,7 +561,7 @@ export class IPixelBleSession {
       let chunks = chunkBytes(win.data, effectiveChunk);
       try {
         for (const chunk of chunks) {
-          await this.writeChunkRaw(chunk);
+          await this.writeChunkWithRetry(chunk);
         }
       } catch (err) {
         // Automatic fallback to 20-byte BLE MTU chunks if write size rejected
@@ -517,7 +569,7 @@ export class IPixelBleSession {
           this.chunkSize = FALLBACK_CHUNK_SIZE;
           chunks = chunkBytes(win.data, FALLBACK_CHUNK_SIZE);
           for (const chunk of chunks) {
-            await this.writeChunkRaw(chunk);
+            await this.writeChunkWithRetry(chunk);
           }
         } else {
           throw err;

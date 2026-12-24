@@ -7,17 +7,71 @@
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
-:root {
+:root,
+[data-theme="dark"] {
   color-scheme: dark;
-  --bg-canvas: #0d0f12;
-  --bg-surface: #14171c;
-  --bg-elevated: #1b2027;
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --text-primary: #f3f4f6;
-  --text-secondary: #9ca3af;
-  --accent: #f97316;
-  --accent-hover: #fb923c;
+  --bg-canvas: #09090b;
+  --bg-surface: rgba(255, 255, 255, 0.035);
+  --bg-elevated: rgba(255, 255, 255, 0.075);
+  --border-subtle: rgba(255, 255, 255, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.24);
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --accent: #f4f4f5;
+  --accent-ink: #09090b;
+
+  /* @zakisheriff/liquid-glass — CLEAR dark optical glass (minimal frost, crisp specular rims) */
+  --lg-fg: rgba(255, 255, 255, 0.96);
+  --lg-fg-muted: rgba(244, 244, 245, 0.62);
+  --lg-fg-faint: rgba(244, 244, 245, 0.34);
+  --lg-accent: #f4f4f5;
+  --lg-green: #30d158;
+  --lg-red: #ff453a;
+  --lg-alert-red: #ff6961;
+  --lg-font: "DM Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --lg-fill: rgba(255, 255, 255, 0.045);
+  --lg-fill-pressed: rgba(255, 255, 255, 0.14);
+  --lg-panel-fill: rgba(18, 18, 20, 0.28);
+  --lg-menu-fill: rgba(22, 22, 24, 0.72);
+  --lg-blur: 3px;
+  --lg-panel-blur: 7px;
+  --lg-saturate: 1.35;
+  --lg-brightness: 1.06;
+  --lg-edge: rgba(255, 255, 255, 0.22);
+  --lg-rim-opacity: 0.95;
+  --lg-glow: rgba(255, 255, 255, 0.3);
+  --lg-lens-fill: rgba(255, 255, 255, 0.06);
+  --lg-lens-edge: rgba(255, 255, 255, 0.28);
+  --lg-lens-ring: rgba(255, 255, 255, 0.42);
+  --lg-selection-lens-fill: rgba(255, 255, 255, 0.12);
+  --lg-selection-lens-edge: rgba(255, 255, 255, 0.36);
+  --lg-selection-lens-brightness: 1.1;
+  --lg-shadow: 0 14px 40px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.12) inset;
+  --lg-segment-selection: rgba(255, 255, 255, 0.16);
+  --lg-tab-selection: rgba(255, 255, 255, 0.14);
+  --lg-navigation-fill: rgba(255, 255, 255, 0.055);
+  --lg-ring: rgba(255, 255, 255, 0.55);
+  --lg-scrim: rgba(0, 0, 0, 0.62);
+}
+
+/* Crisp dark ink on solid white/light filled Liquid Glass buttons for high WCAG contrast */
+.lg-button--filled:not([data-destructive]):not(:disabled) {
+  color: #09090b !important;
+}
+
+.lg-button--filled[data-destructive]:not(:disabled) {
+  color: #09090b !important;
+}
+
+.lg-button--filled:disabled {
+  color: var(--lg-fg-faint) !important;
+}
+
+/* Keep clear glass cards super transparent with crisp specular border */
+.lg-card--clear.lg-glass {
+  --lg-glass-fill: rgba(255, 255, 255, 0.025);
+  --lg-glass-blur: 2.5px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
 }
 
 html,
@@ -38,49 +92,172 @@ body {
 }
 
 .pb-safe {
-  padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.35rem);
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.5rem);
 }
 
 .pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
 }
 
-/* Precision range slider for hardware controls */
-input[type="range"].hw-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 6px;
-  border-radius: 999px;
-  background: #252b34;
+/* Pure neutral dark studio backdrop with subtle silver light pools & fine grid for optical refraction */
+.ambient-studio {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(58% 44% at 18% 14%, rgba(255, 255, 255, 0.065) 0%, transparent 66%),
+    radial-gradient(50% 42% at 84% 22%, rgba(255, 255, 255, 0.05) 0%, transparent 64%),
+    radial-gradient(56% 44% at 50% 90%, rgba(255, 255, 255, 0.04) 0%, transparent 66%),
+    linear-gradient(180deg, #0b0b0d 0%, #09090b 54%, #060607 100%);
+}
+
+.ambient-grid {
+  position: absolute;
+  inset: 0;
+  opacity: 0.22;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, #000 35%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, #000 35%, transparent 100%);
+}
+
+.ambient-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  opacity: 0.34;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+.ambient-orb-1 {
+  width: 34vw;
+  height: 34vw;
+  min-width: 260px;
+  min-height: 260px;
+  top: -10%;
+  left: -6%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0) 70%);
+  animation: orb-drift-a 20s ease-in-out infinite alternate;
+}
+
+.ambient-orb-2 {
+  width: 30vw;
+  height: 30vw;
+  min-width: 240px;
+  min-height: 240px;
+  top: 26%;
+  right: -8%;
+  background: radial-gradient(circle, rgba(228, 228, 231, 0.2) 0%, rgba(228, 228, 231, 0) 70%);
+  animation: orb-drift-b 24s ease-in-out infinite alternate;
+}
+
+@keyframes orb-drift-a {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(4%, 5%, 0) scale(1.05);
+  }
+}
+
+@keyframes orb-drift-b {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(-4%, -5%, 0) scale(1.06);
+  }
+}
+
+/* Crystal-clear dark glass input/select matching Liquid Glass optics */
+.glass-field {
+  background: rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(4px) saturate(1.25);
+  -webkit-backdrop-filter: blur(4px) saturate(1.25);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 4px 16px rgba(0, 0, 0, 0.28);
+  color: #f4f4f5;
+  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-field:focus,
+.glass-field:focus-visible {
   outline: none;
+  border-color: rgba(255, 255, 255, 0.48);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 0 0 3px rgba(255, 255, 255, 0.14),
+    0 6px 20px rgba(0, 0, 0, 0.34);
 }
 
-input[type="range"].hw-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 22px;
-  height: 22px;
-  border-radius: 999px;
-  background: #f97316;
-  border: 2px solid #0d0f12;
-  cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
-  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+.glass-field option {
+  background-color: #141416;
+  color: #f4f4f5;
 }
 
-input[type="range"].hw-slider::-webkit-slider-thumb:active {
+/* Subtle panel entrance motion when switching tabs (compositor only, never flashes blank) */
+@keyframes ipx-panel-in {
+  from {
+    opacity: 0.4;
+    transform: translate3d(0, 6px, 0) scale(0.995);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ipx-panel-enter {
+  animation: ipx-panel-in 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Floating toast entrance */
+@keyframes ipx-toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ipx-toast-enter {
+  animation: ipx-toast-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Color swatch tactile pop */
+.ipx-swatch {
+  transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ipx-swatch:hover {
   transform: scale(1.1);
 }
 
-input[type="range"].hw-slider::-moz-range-thumb {
-  width: 22px;
-  height: 22px;
-  border-radius: 999px;
-  background: #f97316;
-  border: 2px solid #0d0f12;
-  cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+.ipx-swatch:active {
+  transform: scale(0.92);
+}
+
+.ipx-seg-full {
+  width: 100%;
+}
+
+.ipx-seg-full > button,
+.ipx-seg-full [role="tab"] {
+  flex: 1 1 0%;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -93,7 +270,7 @@ input[type="range"].hw-slider::-moz-range-thumb {
   }
 }
 
-/* Subtle scrollbar for log and horizontal pickers */
+/* Subtle scrollbar */
 .slim-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -104,6 +281,6 @@ input[type="range"].hw-slider::-moz-range-thumb {
 }
 
 .slim-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.18);
   border-radius: 999px;
 }

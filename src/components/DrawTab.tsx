@@ -1,20 +1,38 @@
 import { useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Contrast,
+  Crop,
+  Download,
   Eraser,
+  FlipHorizontal2,
+  FlipVertical2,
+  PaintBucket,
   Paintbrush,
   Palette,
   Pipette,
+  Redo2,
   Save,
   Send,
   Shuffle,
   Trash2,
+  Undo2,
   Upload,
 } from 'lucide-react';
+import {
+  GlassButton,
+  GlassSegmented,
+  GlassSlider,
+  GlassSwitch,
+} from '@zakisheriff/liquid-glass';
 import type { FitMode, ScaleQuality } from '../ipixel/bitmapFont';
 import { COLOR_SWATCHES, STARTER_SPRITES, type PixelSprite } from '../ipixel/presets';
 import type { SavedDrawing } from '../ipixel/storage';
 
-export type DrawTool = 'brush' | 'eraser' | 'eyedropper';
+export type DrawTool = 'brush' | 'eraser' | 'bucket' | 'eyedropper';
 export type SendMethod = 'image' | 'pixels';
 
 interface DrawTabProps {
@@ -35,13 +53,24 @@ interface DrawTabProps {
   imgContrast: number;
   onImgContrastChange: (val: number) => void;
   hasUploadedSource: boolean;
+  isAnimatedGif: boolean;
   imageReport: string | null;
   saveSlot: number;
   onSaveSlotChange: (slot: number) => void;
   hoverCoord: { x: number; y: number } | null;
   savedDrawings: SavedDrawing[];
+  canUndo: boolean;
+  canRedo: boolean;
   busy: boolean;
   sendProgress: string | null;
+  onUndo: () => void;
+  onRedo: () => void;
+  onFlipX: () => void;
+  onFlipY: () => void;
+  onShift: (dx: number, dy: number) => void;
+  onInvert: () => void;
+  onRecrop: () => void;
+  onExportPng: () => void;
   onClear: () => void;
   onStampSprite: (sprite: PixelSprite) => void;
   onGenerateRandom: () => void;
@@ -51,6 +80,11 @@ interface DrawTabProps {
   onLoadDrawing: (drawing: SavedDrawing) => void;
   onDeleteDrawing: (id: string) => void;
 }
+
+const TOOL_OPTIONS: DrawTool[] = ['brush', 'eraser', 'bucket', 'eyedropper'];
+const FIT_OPTIONS: FitMode[] = ['crop', 'fit', 'stretch'];
+const SCALE_OPTIONS: ScaleQuality[] = ['smooth', 'crisp'];
+const METHOD_OPTIONS: SendMethod[] = ['image', 'pixels'];
 
 export function DrawTab({
   tool,
@@ -70,13 +104,24 @@ export function DrawTab({
   imgContrast,
   onImgContrastChange,
   hasUploadedSource,
+  isAnimatedGif,
   imageReport,
   saveSlot,
   onSaveSlotChange,
   hoverCoord,
   savedDrawings,
+  canUndo,
+  canRedo,
   busy,
   sendProgress,
+  onUndo,
+  onRedo,
+  onFlipX,
+  onFlipY,
+  onShift,
+  onInvert,
+  onRecrop,
+  onExportPng,
   onClear,
   onStampSprite,
   onGenerateRandom,
@@ -96,9 +141,14 @@ export function DrawTab({
     if (file) onUploadFile(file);
   };
 
+  const toolIndex = Math.max(0, TOOL_OPTIONS.indexOf(tool));
+  const fitIndex = Math.max(0, FIT_OPTIONS.indexOf(fitMode));
+  const scaleIndex = Math.max(0, SCALE_OPTIONS.indexOf(scaleQuality));
+  const methodIndex = Math.max(0, METHOD_OPTIONS.indexOf(sendMethod));
+
   return (
     <div
-      className="space-y-6"
+      className="space-y-5"
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -107,67 +157,137 @@ export function DrawTab({
       onDrop={handleDrop}
     >
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-neutral-300 truncate">
-          Tap the matrix above to paint pixels.
+        <p className="text-sm text-zinc-400 truncate">
+          Tap the matrix to paint pixels.
         </p>
-        <span className="font-mono text-xs tabular-nums text-neutral-400 whitespace-nowrap shrink-0">
-          {hoverCoord ? `X:${hoverCoord.x} Y:${hoverCoord.y}` : 'X:— Y:—'}
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="font-mono text-xs tabular-nums text-zinc-400 whitespace-nowrap">
+            {hoverCoord ? `X:${hoverCoord.x} Y:${hoverCoord.y}` : 'X:— Y:—'}
+          </span>
+          <GlassButton
+            type="button"
+            size="sm"
+            variant="clear"
+            disabled={!canUndo}
+            onClick={onUndo}
+            aria-label="Undo"
+            title="Undo (Ctrl+Z)"
+            icon={<Undo2 className="h-3.5 w-3.5" />}
+          />
+          <GlassButton
+            type="button"
+            size="sm"
+            variant="clear"
+            disabled={!canRedo}
+            onClick={onRedo}
+            aria-label="Redo"
+            title="Redo (Ctrl+Y)"
+            icon={<Redo2 className="h-3.5 w-3.5" />}
+          />
+        </div>
       </div>
 
-      {/* Tool strip */}
-      <div className="grid grid-cols-4 gap-2">
-        <button
+      {/* Tool segmented control + Clear button */}
+      <div className="flex items-center gap-2.5">
+        <div className="flex-1 min-w-0">
+          <GlassSegmented
+            aria-label="Drawing tool"
+            className="ipx-seg-full"
+            options={[
+              { label: 'Draw', icon: <Paintbrush className="h-3.5 w-3.5" /> },
+              { label: 'Erase', icon: <Eraser className="h-3.5 w-3.5" /> },
+              { label: 'Fill', icon: <PaintBucket className="h-3.5 w-3.5" /> },
+              { label: 'Pick', icon: <Pipette className="h-3.5 w-3.5" /> },
+            ]}
+            value={toolIndex}
+            onChange={(idx) => onToolChange(TOOL_OPTIONS[idx])}
+          />
+        </div>
+        <GlassButton
           type="button"
-          onClick={() => onToolChange('brush')}
-          className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-medium transition-colors ${
-            tool === 'brush'
-              ? 'bg-orange-500 text-neutral-950'
-              : 'bg-[#1b2027] text-neutral-200 hover:bg-[#232933]'
-          }`}
-        >
-          <Paintbrush className="h-4 w-4" />
-          <span>Draw</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onToolChange('eraser')}
-          className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-medium transition-colors ${
-            tool === 'eraser'
-              ? 'bg-orange-500 text-neutral-950'
-              : 'bg-[#1b2027] text-neutral-200 hover:bg-[#232933]'
-          }`}
-        >
-          <Eraser className="h-4 w-4" />
-          <span>Erase</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onToolChange('eyedropper')}
-          className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-medium transition-colors ${
-            tool === 'eyedropper'
-              ? 'bg-orange-500 text-neutral-950'
-              : 'bg-[#1b2027] text-neutral-200 hover:bg-[#232933]'
-          }`}
-        >
-          <Pipette className="h-4 w-4" />
-          <span>Pick</span>
-        </button>
-        <button
-          type="button"
+          size="sm"
+          destructive
+          icon={<Trash2 className="h-3.5 w-3.5" />}
           onClick={onClear}
-          className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#1b2027] px-2 text-sm font-medium text-neutral-200 hover:bg-red-500/20 hover:text-red-300 transition-colors"
+          aria-label="Clear canvas"
         >
-          <Trash2 className="h-4 w-4" />
-          <span>Clear</span>
-        </button>
+          Clear
+        </GlassButton>
       </div>
 
-      {/* Swatches */}
+      {/* Compact transform & nudge bar */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <GlassButton
+          type="button"
+          size="sm"
+          variant="clear"
+          icon={<FlipHorizontal2 className="h-3.5 w-3.5" />}
+          onClick={onFlipX}
+          aria-label="Flip horizontally"
+        >
+          Flip H
+        </GlassButton>
+        <GlassButton
+          type="button"
+          size="sm"
+          variant="clear"
+          icon={<FlipVertical2 className="h-3.5 w-3.5" />}
+          onClick={onFlipY}
+          aria-label="Flip vertically"
+        >
+          Flip V
+        </GlassButton>
+        <GlassButton
+          type="button"
+          size="sm"
+          variant="clear"
+          icon={<Contrast className="h-3.5 w-3.5" />}
+          onClick={onInvert}
+          aria-label="Invert colors"
+        >
+          Invert
+        </GlassButton>
+        <div className="ml-auto flex items-center gap-1">
+          <GlassButton
+            type="button"
+            size="sm"
+            variant="clear"
+            aria-label="Shift left"
+            onClick={() => onShift(-1, 0)}
+            icon={<ArrowLeft className="h-3.5 w-3.5" />}
+          />
+          <GlassButton
+            type="button"
+            size="sm"
+            variant="clear"
+            aria-label="Shift up"
+            onClick={() => onShift(0, -1)}
+            icon={<ArrowUp className="h-3.5 w-3.5" />}
+          />
+          <GlassButton
+            type="button"
+            size="sm"
+            variant="clear"
+            aria-label="Shift down"
+            onClick={() => onShift(0, 1)}
+            icon={<ArrowDown className="h-3.5 w-3.5" />}
+          />
+          <GlassButton
+            type="button"
+            size="sm"
+            variant="clear"
+            aria-label="Shift right"
+            onClick={() => onShift(1, 0)}
+            icon={<ArrowRight className="h-3.5 w-3.5" />}
+          />
+        </div>
+      </div>
+
+      {/* Brush swatches */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-medium text-neutral-200">Brush color</span>
-          <span className="font-mono text-xs uppercase text-neutral-400">{brushColor}</span>
+          <span className="text-sm font-medium text-zinc-100">Brush color</span>
+          <span className="font-mono text-xs uppercase text-zinc-400">{brushColor}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {COLOR_SWATCHES.filter((c) => c !== '#000000').map((swatch) => (
@@ -179,16 +299,16 @@ export function DrawTab({
                 onBrushColorChange(swatch);
                 if (tool === 'eraser') onToolChange('brush');
               }}
-              className={`h-9 w-9 rounded-full transition-transform active:scale-95 ${
-                brushColor.toLowerCase() === swatch && tool === 'brush'
-                  ? 'ring-2 ring-white ring-offset-2 ring-offset-[#0d0f12]'
-                  : 'ring-1 ring-white/15'
+              className={`ipx-swatch h-9 w-9 rounded-full ${
+                brushColor.toLowerCase() === swatch && (tool === 'brush' || tool === 'bucket')
+                  ? 'ring-2 ring-white ring-offset-2 ring-offset-[#09090b] shadow-lg'
+                  : 'ring-1 ring-white/20'
               }`}
               style={{ backgroundColor: swatch }}
             />
           ))}
           <label
-            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-[#1b2027] text-neutral-300 hover:text-white transition-colors"
+            className="ipx-swatch flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-white/[0.06] text-zinc-200 hover:bg-white/[0.12]"
             title="Custom color"
           >
             <Palette className="h-4 w-4" />
@@ -198,7 +318,7 @@ export function DrawTab({
               value={brushColor}
               onChange={(e) => {
                 onBrushColorChange(e.target.value);
-                onToolChange('brush');
+                if (tool === 'eraser') onToolChange('brush');
               }}
               className="sr-only"
             />
@@ -206,11 +326,11 @@ export function DrawTab({
         </div>
       </div>
 
-      {/* Universal Image Upload */}
-      <div className="space-y-3 border-t border-white/8 pt-5">
-        <div className="flex items-center justify-between">
-          <span className="text-sm font-medium text-neutral-200">Upload any image or GIF</span>
-          <span className="text-xs text-neutral-500">Auto-normalized for iPixel</span>
+      {/* Universal Image Upload + Cropper */}
+      <div className="space-y-3.5 border-t border-white/10 pt-5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium text-zinc-100">Upload any image or GIF</span>
+          <span className="text-xs text-zinc-400">Crop &amp; auto-normalize</span>
         </div>
 
         <input
@@ -226,107 +346,106 @@ export function DrawTab({
         />
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <div className="flex-1 min-w-[165px]">
+            <GlassButton
+              type="button"
+              size="md"
+              variant={dragging ? 'filled' : 'glass'}
+              tint="#f4f4f5"
+              icon={<Upload className="h-4 w-4" />}
+              onClick={() => fileRef.current?.click()}
+              style={{ width: '100%' }}
+            >
+              {dragging ? 'Drop image here' : 'Upload Image / GIF'}
+            </GlassButton>
+          </div>
+          {hasUploadedSource && !isAnimatedGif && (
+            <GlassButton
+              type="button"
+              size="md"
+              variant="clear"
+              icon={<Crop className="h-4 w-4" />}
+              onClick={onRecrop}
+            >
+              Re-crop
+            </GlassButton>
+          )}
+          <GlassButton
             type="button"
-            onClick={() => fileRef.current?.click()}
-            className={`flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl border px-4 text-sm font-medium transition-colors whitespace-nowrap ${
-              dragging
-                ? 'border-orange-500 bg-orange-500/15 text-orange-200'
-                : 'border-white/12 bg-[#14171c] text-neutral-100 hover:bg-[#1b2027]'
-            }`}
-          >
-            <Upload className="h-4 w-4" />
-            <span>{dragging ? 'Drop image here' : 'Upload Image / GIF'}</span>
-          </button>
-          <button
-            type="button"
+            size="md"
+            variant="clear"
+            icon={<Shuffle className="h-4 w-4" />}
             onClick={onGenerateRandom}
-            className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-white/12 bg-[#14171c] px-4 text-sm font-medium text-neutral-100 hover:bg-[#1b2027] transition-colors whitespace-nowrap"
           >
-            <Shuffle className="h-4 w-4" />
-            <span>Random Art</span>
-          </button>
+            Random
+          </GlassButton>
         </div>
 
         {imageReport && (
-          <p className="rounded-lg border border-white/8 bg-[#14171c] px-3 py-2 font-mono text-[11px] leading-relaxed text-emerald-300">
+          <p className="rounded-2xl border border-white/15 bg-white/[0.04] px-3.5 py-2 font-mono text-[11px] leading-relaxed text-zinc-200">
             {imageReport}
           </p>
         )}
 
-        {/* Fit / Scaling / Brightness controls */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-neutral-400">Fit</span>
-            <div className="flex rounded-lg bg-[#14171c] p-0.5">
-              {(['crop', 'fit', 'stretch'] as FitMode[]).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => onFitModeChange(m)}
-                  className={`min-h-[32px] rounded-md px-2.5 text-xs font-medium capitalize transition-colors ${
-                    fitMode === m ? 'bg-[#262c36] text-white' : 'text-neutral-400 hover:text-neutral-200'
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
+        {/* Fit / Scaling */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs font-medium text-zinc-300">Fit</span>
+            <GlassSegmented
+              aria-label="Image fit mode"
+              size="sm"
+              options={['Crop', 'Fit', 'Stretch']}
+              value={fitIndex}
+              onChange={(idx) => onFitModeChange(FIT_OPTIONS[idx])}
+            />
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-neutral-400">Scale</span>
-            <div className="flex rounded-lg bg-[#14171c] p-0.5">
-              {(['smooth', 'crisp'] as ScaleQuality[]).map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => onScaleQualityChange(q)}
-                  className={`min-h-[32px] rounded-md px-3 text-xs font-medium capitalize transition-colors ${
-                    scaleQuality === q ? 'bg-[#262c36] text-white' : 'text-neutral-400 hover:text-neutral-200'
-                  }`}
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs font-medium text-zinc-300">Scale</span>
+            <GlassSegmented
+              aria-label="Image scale quality"
+              size="sm"
+              options={['Smooth', 'Crisp']}
+              value={scaleIndex}
+              onChange={(idx) => onScaleQualityChange(SCALE_OPTIONS[idx])}
+            />
           </div>
         </div>
 
         {hasUploadedSource && (
-          <div className="grid grid-cols-2 gap-4 pt-1">
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs text-neutral-400">
-                <label htmlFor="img-brightness">Exposure</label>
+          <div className="grid grid-cols-2 gap-5 pt-1">
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-xs text-zinc-300">
+                <span>Exposure</span>
                 <span className="font-mono tabular-nums">
                   {imgBrightness > 0 ? `+${imgBrightness}` : imgBrightness}
                 </span>
               </div>
-              <input
-                id="img-brightness"
-                type="range"
+              <GlassSlider
+                aria-label="Image exposure"
                 min={-60}
                 max={60}
+                step={1}
                 value={imgBrightness}
-                onChange={(e) => onImgBrightnessChange(Number(e.target.value))}
-                className="hw-slider"
+                tint="#f4f4f5"
+                onChange={onImgBrightnessChange}
               />
             </div>
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs text-neutral-400">
-                <label htmlFor="img-contrast">Contrast</label>
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-xs text-zinc-300">
+                <span>Contrast</span>
                 <span className="font-mono tabular-nums">
                   {imgContrast > 0 ? `+${imgContrast}` : imgContrast}
                 </span>
               </div>
-              <input
-                id="img-contrast"
-                type="range"
+              <GlassSlider
+                aria-label="Image contrast"
                 min={-50}
                 max={80}
+                step={1}
                 value={imgContrast}
-                onChange={(e) => onImgContrastChange(Number(e.target.value))}
-                className="hw-slider"
+                tint="#f4f4f5"
+                onChange={onImgContrastChange}
               />
             </div>
           </div>
@@ -335,66 +454,65 @@ export function DrawTab({
         {/* Quick starter stamps */}
         <div className="grid grid-cols-4 gap-2 pt-1">
           {STARTER_SPRITES.map((sprite) => (
-            <button
+            <GlassButton
               key={sprite.id}
               type="button"
+              size="sm"
+              variant="clear"
               onClick={() => onStampSprite(sprite)}
-              className="min-h-[40px] rounded-xl bg-[#1b2027] px-2 text-xs sm:text-sm font-medium text-neutral-200 hover:bg-[#232933] transition-colors"
+              style={{ width: '100%' }}
             >
               {sprite.label}
-            </button>
+            </GlassButton>
           ))}
         </div>
 
-        {/* Send mode + Live sync */}
+        {/* Send mode + Live paint switch */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="flex items-center gap-2">
-            <span className="text-xs text-neutral-400">Method:</span>
-            <div className="flex rounded-lg bg-[#14171c] p-0.5">
-              <button
-                type="button"
-                onClick={() => onSendMethodChange('image')}
-                className={`min-h-[32px] rounded-md px-2.5 text-xs font-medium transition-colors ${
-                  sendMethod === 'image' ? 'bg-[#262c36] text-white' : 'text-neutral-400 hover:text-neutral-200'
-                }`}
-              >
-                RGB PNG / GIF
-              </button>
-              <button
-                type="button"
-                onClick={() => onSendMethodChange('pixels')}
-                className={`min-h-[32px] rounded-md px-2.5 text-xs font-medium transition-colors ${
-                  sendMethod === 'pixels' ? 'bg-[#262c36] text-white' : 'text-neutral-400 hover:text-neutral-200'
-                }`}
-              >
-                Force Pixels
-              </button>
-            </div>
+            <span className="text-xs font-medium text-zinc-300">Method</span>
+            <GlassSegmented
+              aria-label="Image transfer method"
+              size="sm"
+              options={['RGB PNG / GIF', 'Force Pixels']}
+              value={methodIndex}
+              onChange={(idx) => onSendMethodChange(METHOD_OPTIONS[idx])}
+            />
           </div>
 
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-neutral-300 min-h-[36px]">
-            <input
-              type="checkbox"
-              checked={liveSync}
-              onChange={(e) => onLiveSyncChange(e.target.checked)}
-              className="h-4 w-4 accent-orange-500"
-            />
+          <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-zinc-200 min-h-[36px]">
             <span>Live paint</span>
+            <GlassSwitch
+              checked={liveSync}
+              onChange={onLiveSyncChange}
+              tint="#30d158"
+              aria-label="Toggle live paint mode"
+            />
           </label>
         </div>
       </div>
 
-      {/* Send & save */}
-      <div className="grid grid-cols-[1fr_auto_auto] items-end gap-2">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onSendDrawing}
-          className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-orange-500 px-5 py-3 text-sm font-semibold text-neutral-950 transition-all hover:bg-orange-400 active:scale-[0.99] disabled:opacity-50"
-        >
-          <Send className="h-4 w-4" />
-          <span>{sendProgress ?? (busy ? 'Sending…' : sendMethod === 'pixels' ? 'Force Paint to Board' : 'Send Image to Board')}</span>
-        </button>
+      {/* Send, Slot, Save & Export */}
+      <div className="flex items-center gap-2">
+        <div className="flex-1 min-w-0">
+          <GlassButton
+            type="button"
+            size="lg"
+            variant="filled"
+            tint="#f4f4f5"
+            disabled={busy}
+            icon={<Send className="h-4 w-4" />}
+            onClick={onSendDrawing}
+            style={{ width: '100%' }}
+          >
+            {sendProgress ??
+              (busy
+                ? 'Sending…'
+                : sendMethod === 'pixels'
+                  ? 'Force Paint to Board'
+                  : 'Send Image to Board')}
+          </GlassButton>
+        </div>
         <input
           type="number"
           aria-label="Save slot"
@@ -403,28 +521,37 @@ export function DrawTab({
           max={255}
           value={saveSlot}
           onChange={(e) => onSaveSlotChange(Math.max(0, Math.min(255, Number(e.target.value) || 0)))}
-          className="min-h-[48px] w-16 rounded-xl border border-white/10 bg-[#14171c] px-2 text-center font-mono text-sm tabular-nums text-neutral-100 focus:border-orange-500 focus:outline-none"
+          className="glass-field h-[52px] w-14 rounded-full px-2 text-center font-mono text-sm tabular-nums"
         />
-        <button
+        <GlassButton
           type="button"
+          size="lg"
+          variant="glass"
+          icon={<Save className="h-4 w-4" />}
           onClick={onSaveDrawing}
           aria-label="Save drawing to library"
           title="Save locally"
-          className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-xl border border-white/10 bg-[#1b2027] text-neutral-200 hover:bg-[#232933] transition-colors"
-        >
-          <Save className="h-4 w-4" />
-        </button>
+        />
+        <GlassButton
+          type="button"
+          size="lg"
+          variant="clear"
+          icon={<Download className="h-4 w-4" />}
+          onClick={onExportPng}
+          aria-label="Download 24-bit RGB PNG"
+          title="Export PNG"
+        />
       </div>
 
       {/* Local saved library */}
       {savedDrawings.length > 0 && (
-        <div className="space-y-2.5 border-t border-white/8 pt-5">
-          <span className="text-sm font-medium text-neutral-200 block">Saved locally</span>
+        <div className="space-y-2.5 border-t border-white/10 pt-5">
+          <span className="text-sm font-medium text-zinc-100 block">Saved locally</span>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {savedDrawings.map((d) => (
               <div
                 key={d.id}
-                className="flex items-center justify-between gap-2 rounded-xl border border-white/8 bg-[#14171c] p-2"
+                className="flex items-center justify-between gap-2 rounded-2xl border border-white/12 bg-white/[0.03] p-2 transition-colors hover:bg-white/[0.07]"
               >
                 <button
                   type="button"
@@ -434,16 +561,16 @@ export function DrawTab({
                   <img
                     src={d.dataUrl}
                     alt={d.name}
-                    className="h-8 w-12 shrink-0 rounded bg-black object-contain"
+                    className="h-8 w-12 shrink-0 rounded-lg bg-black object-contain"
                     style={{ imageRendering: 'pixelated' }}
                   />
-                  <span className="truncate text-xs text-neutral-200">{d.name}</span>
+                  <span className="truncate text-xs text-zinc-100">{d.name}</span>
                 </button>
                 <button
                   type="button"
                   aria-label={`Delete ${d.name}`}
                   onClick={() => onDeleteDrawing(d.id)}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-neutral-500 hover:bg-red-500/15 hover:text-red-300"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-red-500/20 hover:text-red-300"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>

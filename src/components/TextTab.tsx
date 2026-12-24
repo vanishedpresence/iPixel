@@ -1,5 +1,11 @@
 import { Send, Palette } from 'lucide-react';
 import {
+  GlassButton,
+  GlassInput,
+  GlassSlider,
+  GlassSwitch,
+} from '@zakisheriff/liquid-glass';
+import {
   RAINBOW_MODES,
   TEXT_ANIMATION_OPTIONS,
   TextAnimation,
@@ -26,6 +32,8 @@ interface TextTabProps {
   busy: boolean;
   onSend: () => void;
 }
+
+const TEXT_PRESETS = ['HELLO', 'OPEN', 'LIVE', 'BRB', 'ON AIR'];
 
 export function TextTab({
   text,
@@ -62,87 +70,105 @@ export function TextTab({
         onSend();
       }}
     >
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <div className="flex items-baseline justify-between gap-4">
-          <label htmlFor="ipixel-text-input" className="text-sm font-medium text-neutral-200">
+          <label htmlFor="ipixel-text-input" className="text-sm font-medium text-zinc-100">
             Message
           </label>
-          <span className="font-mono text-xs tabular-nums text-neutral-400">
+          <span className="font-mono text-xs tabular-nums text-zinc-400">
             {text.length} / 500 chars
           </span>
         </div>
-        <textarea
+        <GlassInput
           id="ipixel-text-input"
-          rows={2}
-          maxLength={500}
           value={text}
+          maxLength={500}
           onChange={(e) => onTextChange(e.target.value)}
-          placeholder="Type a message or use [#ff0000]color[/] tags"
-          className="w-full rounded-xl border border-white/10 bg-[#14171c] px-4 py-3 text-base text-neutral-100 placeholder:text-neutral-500 focus:border-orange-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40"
+          onClear={() => onTextChange('')}
+          placeholder="Type a message or [#f4f4f5]color[/] tag"
+          tint="#f4f4f5"
+          intensity={5}
         />
-        <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-neutral-400">
-          <span>Inline tag:</span>
-          <button
+
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          {TEXT_PRESETS.map((preset) => (
+            <GlassButton
+              key={preset}
+              type="button"
+              size="sm"
+              variant="clear"
+              onClick={() => onTextChange(preset)}
+            >
+              {preset}
+            </GlassButton>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs text-zinc-400">
+          <span>Inline color:</span>
+          <GlassButton
             type="button"
+            size="sm"
+            variant="tinted"
+            tint="#ff5a67"
             onClick={() => insertColorTag('#ef4444')}
-            className="min-h-[32px] rounded-md px-2 font-mono text-red-400 hover:bg-white/5 transition-colors whitespace-nowrap"
           >
             + Red
-          </button>
-          <button
+          </GlassButton>
+          <GlassButton
             type="button"
+            size="sm"
+            variant="tinted"
+            tint="#30d158"
             onClick={() => insertColorTag('#22c55e')}
-            className="min-h-[32px] rounded-md px-2 font-mono text-emerald-400 hover:bg-white/5 transition-colors whitespace-nowrap"
           >
             + Green
-          </button>
-          <button
+          </GlassButton>
+          <GlassButton
             type="button"
-            onClick={() => insertColorTag('#38bdf8')}
-            className="min-h-[32px] rounded-md px-2 font-mono text-sky-400 hover:bg-white/5 transition-colors whitespace-nowrap"
+            size="sm"
+            variant="clear"
+            onClick={() => insertColorTag('#ffffff')}
           >
-            + Cyan
-          </button>
+            + White
+          </GlassButton>
         </div>
       </div>
 
       <div className="space-y-2.5">
-        <span className="text-sm font-medium text-neutral-200 block">Animation</span>
+        <span className="text-sm font-medium text-zinc-100 block">Animation</span>
         <div className="grid grid-cols-3 gap-2">
           {TEXT_ANIMATION_OPTIONS.map((opt) => {
             const disabled = Boolean(opt.only32x32 && !is32x32);
             const active = animation === opt.value;
             return (
-              <button
+              <GlassButton
                 key={opt.value}
                 type="button"
+                size="md"
                 disabled={disabled}
+                variant={active ? 'filled' : 'glass'}
+                tint="#f4f4f5"
                 onClick={() => onAnimationChange(opt.value)}
-                className={`min-h-[44px] rounded-xl px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap truncate ${
-                  active
-                    ? 'bg-orange-500 text-neutral-950'
-                    : disabled
-                      ? 'bg-[#14171c] text-neutral-600 cursor-not-allowed'
-                      : 'bg-[#1b2027] text-neutral-200 hover:bg-[#232933]'
-                }`}
+                style={{ width: '100%', paddingInline: '10px', fontSize: '13px' }}
               >
                 {opt.label}
-              </button>
+              </GlassButton>
             );
           })}
         </div>
         {!is32x32 && (
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-zinc-400">
             Scroll Up and Scroll Down are only supported on 32×32 boards.
           </p>
         )}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-1">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 border-t border-white/10 pt-5">
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-neutral-200">Text color</span>
-            <span className="font-mono text-xs uppercase text-neutral-400">{color}</span>
+            <span className="text-sm font-medium text-zinc-100">Text color</span>
+            <span className="font-mono text-xs uppercase text-zinc-400">{color}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {COLOR_SWATCHES.filter((c) => c !== '#000000').map((swatch) => (
@@ -154,16 +180,16 @@ export function TextTab({
                   onColorChange(swatch);
                   onRainbowModeChange(0);
                 }}
-                className={`h-8 w-8 rounded-full transition-transform active:scale-95 ${
+                className={`ipx-swatch h-8 w-8 rounded-full ${
                   color.toLowerCase() === swatch && rainbowMode === 0
-                    ? 'ring-2 ring-white ring-offset-2 ring-offset-[#0d0f12]'
-                    : 'ring-1 ring-white/15'
+                    ? 'ring-2 ring-white ring-offset-2 ring-offset-[#09090b] shadow-lg'
+                    : 'ring-1 ring-white/20'
                 }`}
                 style={{ backgroundColor: swatch }}
               />
             ))}
             <label
-              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-[#1b2027] text-neutral-300 hover:text-white"
+              className="ipx-swatch flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-white/[0.06] text-zinc-200 hover:bg-white/[0.12]"
               title="Custom color"
             >
               <Palette className="h-4 w-4" />
@@ -183,14 +209,13 @@ export function TextTab({
 
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-neutral-200">Background</span>
-            <button
-              type="button"
-              onClick={() => onBgColorChange(bgColor ? null : '#111827')}
-              className="text-xs font-medium text-orange-400 hover:text-orange-300 min-h-[28px]"
-            >
-              {bgColor ? 'Clear' : 'Enable'}
-            </button>
+            <span className="text-sm font-medium text-zinc-100">Background</span>
+            <GlassSwitch
+              checked={Boolean(bgColor)}
+              onChange={(on) => onBgColorChange(on ? '#18181b' : null)}
+              tint="#30d158"
+              aria-label="Enable background color"
+            />
           </div>
           {bgColor ? (
             <div className="flex items-center gap-3">
@@ -199,45 +224,43 @@ export function TextTab({
                 aria-label="Background color"
                 value={bgColor}
                 onChange={(e) => onBgColorChange(e.target.value)}
-                className="h-9 w-14 cursor-pointer rounded-lg border border-white/10 bg-[#14171c] p-0.5"
+                className="glass-field h-9 w-14 cursor-pointer rounded-xl p-0.5"
               />
-              <span className="font-mono text-xs uppercase text-neutral-400">{bgColor}</span>
+              <span className="font-mono text-xs uppercase text-zinc-300">{bgColor}</span>
             </div>
           ) : (
-            <p className="text-sm text-neutral-500 pt-1">Off (pure black LEDs)</p>
+            <p className="text-sm text-zinc-400 pt-1">Off (pure black LEDs)</p>
           )}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-        <div className="space-y-2">
+      <div className="space-y-4">
+        <div className="space-y-2.5">
           <div className="flex items-center justify-between">
-            <label htmlFor="text-speed-range" className="text-sm font-medium text-neutral-200">
-              Animation speed
-            </label>
-            <span className="font-mono text-xs tabular-nums text-neutral-300">{speed}%</span>
+            <span className="text-sm font-medium text-zinc-100">Animation speed</span>
+            <span className="font-mono text-xs tabular-nums text-zinc-300">{speed}%</span>
           </div>
-          <input
-            id="text-speed-range"
-            type="range"
+          <GlassSlider
+            aria-label="Animation speed"
             min={0}
             max={100}
+            step={1}
             value={speed}
-            onChange={(e) => onSpeedChange(Number(e.target.value))}
-            className="hw-slider"
+            tint="#f4f4f5"
+            onChange={onSpeedChange}
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1.5">
-            <label htmlFor="rainbow-select" className="text-sm font-medium text-neutral-200 block">
+        <div className="grid grid-cols-[1fr_110px] gap-3">
+          <div className="space-y-1.5 min-w-0">
+            <label htmlFor="rainbow-select" className="text-sm font-medium text-zinc-100 block">
               Color mode
             </label>
             <select
               id="rainbow-select"
               value={rainbowMode}
               onChange={(e) => onRainbowModeChange(Number(e.target.value))}
-              className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#14171c] px-3 text-sm text-neutral-100 focus:border-orange-500 focus:outline-none"
+              className="glass-field min-h-[44px] w-full rounded-full pl-4 pr-8 text-sm"
             >
               {RAINBOW_MODES.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -247,7 +270,7 @@ export function TextTab({
             </select>
           </div>
           <div className="space-y-1.5">
-            <label htmlFor="text-slot-input" className="text-sm font-medium text-neutral-200 block">
+            <label htmlFor="text-slot-input" className="text-sm font-medium text-zinc-100 block whitespace-nowrap">
               Save slot
             </label>
             <input
@@ -257,20 +280,23 @@ export function TextTab({
               max={255}
               value={saveSlot}
               onChange={(e) => onSaveSlotChange(Math.max(0, Math.min(255, Number(e.target.value) || 0)))}
-              className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#14171c] px-3 font-mono text-sm tabular-nums text-neutral-100 focus:border-orange-500 focus:outline-none"
+              className="glass-field min-h-[44px] w-full rounded-full px-3.5 text-center font-mono text-sm tabular-nums"
             />
           </div>
         </div>
       </div>
 
-      <button
+      <GlassButton
         type="submit"
+        size="lg"
+        variant="filled"
+        tint="#f4f4f5"
         disabled={busy || !text.trim()}
-        className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-orange-500 px-6 py-3 text-sm font-semibold text-neutral-950 transition-all hover:bg-orange-400 active:scale-[0.99] disabled:opacity-50"
+        icon={<Send className="h-4 w-4" />}
+        style={{ width: '100%' }}
       >
-        <Send className="h-4 w-4" />
-        <span>{busy ? 'Sending…' : 'Send Text to Board'}</span>
-      </button>
+        {busy ? 'Sending…' : 'Send Text to Board'}
+      </GlassButton>
     </form>
   );
 }

@@ -34,7 +34,7 @@ export interface MatrixPreviewProps {
 const RAINBOW_HUES = [0, 35, 60, 120, 185, 220, 275, 320];
 
 function rainbowColorAt(offset: number, mode: number, phase: number): string {
-  if (mode <= 0) return '#f97316';
+  if (mode <= 0) return '#ffffff';
   const shift = mode * 45 + phase * 60 + offset * (mode % 2 === 0 ? 18 : 10);
   const hue = ((shift % 360) + 360) % 360;
   return `hsl(${hue}, 95%, 60%)`;
@@ -522,11 +522,24 @@ export function MatrixPreview({
 
   const aspectRatio = `${width} / ${Math.max(height, Math.round(width * 0.25))}`;
 
+  const glowOpacity = powerOn ? Math.max(0.12, Math.min(0.45, brightness / 100 * 0.45)) : 0;
+
   return (
-    <div
-      className="relative w-full overflow-hidden rounded-2xl border border-white/10 bg-[#07080a]"
-      style={{ aspectRatio, maxHeight: '380px', minHeight: '148px' }}
-    >
+    <div className="relative w-full">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-3 rounded-[30px] transition-opacity duration-500"
+        style={{
+          opacity: glowOpacity,
+          background:
+            'radial-gradient(65% 70% at 50% 50%, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.05) 52%, transparent 78%)',
+          filter: 'blur(24px)',
+        }}
+      />
+      <div
+        className="relative w-full overflow-hidden rounded-[22px] border border-white/18 bg-[#050506] shadow-[0_20px_50px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.18)] transition-shadow duration-300"
+        style={{ aspectRatio, maxHeight: '380px', minHeight: '148px' }}
+      >
       <canvas
         ref={canvasRef}
         data-testid="matrix-canvas"
@@ -542,6 +555,7 @@ export function MatrixPreview({
           onHoverPixel?.(null);
         }}
       />
+      </div>
     </div>
   );
 }

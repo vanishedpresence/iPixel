@@ -9,6 +9,7 @@
  */
 
 import { parseHexColor } from './crc32';
+import { computeCropRect, type CropParams } from './canvasOps';
 import {
   adjustRgba,
   encodeRgbPng,
@@ -502,6 +503,113 @@ export async function processImageFileToMatrix(
     const notes = ['24-bit RGB', 'EXIF stripped'];
     if (hadAlpha) notes.push('alpha flattened');
     if (isGif) notes.push('static frame');
+
+    return {
+      bytes: pngBytes,
+      rgba: finalRgba,
+      isGif: false,
+      frameCount: 1,
+      report: `${origExt} ${decoded.width}×${decoded.height} → ${targetWidth}×${targetHeight} PNG · ${kb} KB · ${notes.join(', ')}`,
+    };
+  } finally {
+    decoded.cleanup();
+  }
+}
+
+/**
+ * Quick check for whether a File is a multi-frame animated GIF (so static uploads
+ * open the interactive cropper while animated GIFs keep all frames intact).
+ */
+export async function isAnimatedGifFile(file: File): Promise<boolean> {
+  const isGifName = file.type === 'image/gif' || file.name.toLowerCase().endsWith('.gif');
+  if (!isGifName) return false;
+  try {
+    const raw = new Uint8Array(await file.arrayBuffer());
+    if (raw.length < 6 || raw[0] !== 0x47 || raw[1] !== 0x49 || raw[2] !== 0x46) return false;
+    const DecoderCtor = (globalThis as unknown as {
+      ImageDecoder?: new (init: { data: BufferSource; type: string }) => ImageDecoderLike;
+    }).ImageDecoder;
+    if (!DecoderCtor) return false;
+    const decoder = new DecoderCtor({ data: raw.slice(), type: 'image/gif' });
+    await decoder.tracks.ready;
+    const count = decoder.tracks.selectedTrack?.frameCount ?? 1;
+    decoder.close();
+    return count > 1;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Render an image with exact user-selected crop rectangle, rotation, and flips,
+ * flatten transparency onto solid black, and encode strict 24-bit RGB PNG.
+ */
+export async function processImageFileWithCrop(
+  file: File,
+  targetWidth: number,
+  targetHeight: number,
+  crop: CropParams,
+  scaleQuality: ScaleQuality = 'smooth',
+  brightnessAdjust = 0,
+  contrastAdjust = 0
+): Promise<ProcessedImageResult> {
+  const decoded = await decodeStaticImage(file);
+  try {
+    const { sx, sy, sw, sh, rotW, rotH } = computeCropRect(
+      decoded.width,
+      decoded.height,
+      targetWidth,
+      targetHeight,
+      crop.zoom,
+      crop.offsetX,
+      crop.offsetY,
+      crop.rotation
+    );
+
+    // Step 1: orient/flip source onto intermediate canvas
+    const orientCanvas = document.createElement('canvas');
+    orientCanvas.width = rotW;
+    orientCanvas.height = rotH;
+    const octx = orientCanvas.getContext('2d');
+    if (!octx) throw new Error('Canvas 2D context unavailable.');
+    octx.save();
+    octx.translate(rotW / 2, rotH / 2);
+    octx.rotate((crop.rotation * Math.PI) / 180);
+    octx.scale(crop.flipX ? -1 : 1, crop.flipY ? -1 : 1);
+    octx.drawImage(decoded.source, -decoded.width / 2, -decoded.height / 2, decoded.width, decoded.height);
+    octx.restore();
+
+    // Step 2: sample exact crop rect onto target matrix canvas
+    const canvas = document.createElement('canvas');
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('Canvas 2D context unavailable.');
+    ctx.clearRect(0, 0, targetWidth, targetHeight);
+    ctx.imageSmoothingEnabled = scaleQuality === 'smooth';
+    if (scaleQuality === 'smooth') ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(orientCanvas, sx, sy, sw, sh, 0, 0, targetWidth, targetHeight);
+
+    const rawRgba = new Uint8ClampedArray(ctx.getImageData(0, 0, targetWidth, targetHeight).data);
+    const hadAlpha = hasTransparentPixels(rawRgba);
+    if (hadAlpha) {
+      for (let i = 0; i < rawRgba.length; i += 4) {
+        const a = rawRgba[i + 3] / 255;
+        rawRgba[i] = Math.round(rawRgba[i] * a);
+        rawRgba[i + 1] = Math.round(rawRgba[i + 1] * a);
+        rawRgba[i + 2] = Math.round(rawRgba[i + 2] * a);
+        rawRgba[i + 3] = 255;
+      }
+    }
+
+    const finalRgba = adjustRgba(rawRgba, brightnessAdjust, contrastAdjust);
+    for (let i = 3; i < finalRgba.length; i += 4) finalRgba[i] = 255;
+
+    const pngBytes = await encodeRgbPng(targetWidth, targetHeight, finalRgba);
+    const origExt = (file.name.split('.').pop() || file.type.split('/')[1] || 'IMG').toUpperCase();
+    const kb = (pngBytes.length / 1024).toFixed(1);
+    const notes = ['cropped', '24-bit RGB', 'EXIF stripped'];
+    if (hadAlpha) notes.push('alpha flattened');
 
     return {
       bytes: pngBytes,
