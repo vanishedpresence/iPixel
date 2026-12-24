@@ -450,11 +450,35 @@ export function MatrixPreview({
       ctx.drawImage(mask, 0, 0);
     };
 
-    // Initial synchronous paint + calm 18fps LED refresh timer
+    const scheduleNext = () => {
+      if (disposed) return;
+      if (timerId) {
+        window.clearTimeout(timerId);
+        timerId = 0;
+      }
+      const s = stateRef.current;
+      const isAnimatedText =
+        s.powerOn &&
+        s.mode === 'text' &&
+        (s.textAnimation !== TextAnimation.STATIC || s.rainbowMode > 0);
+      if (isAnimatedText) {
+        timerId = window.setTimeout(() => {
+          renderOnce(performance.now());
+          scheduleNext();
+        }, 55);
+      } else if (s.powerOn && s.mode === 'clock') {
+        // Align wakeup precisely to the next wall-clock second (saves ~95% CPU/GPU vs 18-60fps)
+        const msUntilNextSec = Math.max(120, 1000 - (Date.now() % 1000) + 16);
+        timerId = window.setTimeout(() => {
+          renderOnce(performance.now());
+          scheduleNext();
+        }, msUntilNextSec);
+      }
+    };
+
+    // Initial synchronous paint + smart mode-aware wakeup
     renderOnce(performance.now());
-    timerId = window.setInterval(() => {
-      renderOnce(performance.now());
-    }, 55);
+    scheduleNext();
 
     const ro = new ResizeObserver(() => {
       maskKeyRef.current = '';
@@ -463,12 +487,48 @@ export function MatrixPreview({
     });
     ro.observe(canvas);
 
+    // Expose instant wake callback when props change (avoids polling when idle)
+    const wakeHandler = () => {
+      renderOnce(performance.now());
+      scheduleNext();
+    };
+    (canvas as HTMLCanvasElement & { __ipxWake?: () => void }).__ipxWake = wakeHandler;
+
     return () => {
       disposed = true;
-      window.clearInterval(timerId);
+      if (timerId) window.clearTimeout(timerId);
+      delete (canvas as HTMLCanvasElement & { __ipxWake?: () => void }).__ipxWake;
       ro.disconnect();
     };
   }, []);
+
+  // Immediately repaint and reschedule whenever relevant state props update
+  useEffect(() => {
+    const canvas = canvasRef.current as (HTMLCanvasElement & { __ipxWake?: () => void }) | null;
+    canvas?.__ipxWake?.();
+  }, [
+    width,
+    height,
+    powerOn,
+    brightness,
+    orientation,
+    mode,
+    text,
+    textColor,
+    textBgColor,
+    textAnimation,
+    textSpeed,
+    rainbowMode,
+    imageRgba,
+    imageVersion,
+    clockStyle,
+    showDate,
+    format24,
+    scoreP1,
+    scoreP2,
+    rhythmStyle,
+    rhythmLevels,
+  ]);
 
   const getCellFromEvent = (
     e: React.PointerEvent<HTMLCanvasElement>

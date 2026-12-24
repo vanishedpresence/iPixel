@@ -219,8 +219,8 @@ export function DeviceTab({
             Memory &amp; Auto-Restore
           </h3>
           <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
-            When unplugged, the board clears its display. Keep these enabled to automatically push
-            your exact image, text, clock, brightness, and rotation back on reconnect.
+            Auto-Restore re-sends your last live screen from the app whenever the board reconnects.
+            To store text or images permanently inside the board itself, enable Save on Board Memory when sending.
           </p>
         </div>
 
@@ -348,7 +348,7 @@ export function DeviceTab({
           </span>
         </div>
         <div className="rounded-2xl border border-white/12 bg-white/[0.03] p-3.5 space-y-2.5">
-          <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Liquid Glass performance tier">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="group" aria-label="Liquid Glass performance tier">
             {GLASS_TIER_OPTIONS.map((opt) => {
               const active = glassTierPref === opt.id;
               return (
@@ -360,7 +360,7 @@ export function DeviceTab({
                   tint="#f4f4f5"
                   aria-pressed={active}
                   onClick={() => onGlassTierPrefChange(opt.id)}
-                  style={{ width: '100%', paddingInline: '6px', fontSize: '12px' }}
+                  style={{ width: '100%' }}
                 >
                   {opt.label}
                 </GlassButton>
@@ -382,7 +382,7 @@ export function DeviceTab({
           </h3>
           <span className="text-xs text-zinc-400">Updates automatically on connect</span>
         </div>
-        <div className="grid grid-cols-5 gap-1.5">
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
           {COMMON_MATRIX_PRESETS.map((preset) => {
             const active = preset.width === matrixWidth && preset.height === matrixHeight;
             return (
@@ -393,7 +393,7 @@ export function DeviceTab({
                 variant={active ? 'filled' : 'glass'}
                 tint="#f4f4f5"
                 onClick={() => onMatrixSizeChange(preset.width, preset.height)}
-                style={{ width: '100%', paddingInline: '4px', fontFamily: 'var(--font-mono)', fontSize: '12px' }}
+                style={{ width: '100%', fontFamily: 'var(--font-mono)', fontSize: '12px' }}
               >
                 {preset.label}
               </GlassButton>

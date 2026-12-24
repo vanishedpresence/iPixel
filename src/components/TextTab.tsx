@@ -137,7 +137,7 @@ export function TextTab({
 
       <div className="space-y-2.5">
         <span className="text-sm font-medium text-zinc-100 block">Animation</span>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 min-[400px]:grid-cols-3 gap-2">
           {TEXT_ANIMATION_OPTIONS.map((opt) => {
             const disabled = Boolean(opt.only32x32 && !is32x32);
             const active = animation === opt.value;
@@ -145,12 +145,12 @@ export function TextTab({
               <GlassButton
                 key={opt.value}
                 type="button"
-                size="md"
+                size="sm"
                 disabled={disabled}
                 variant={active ? 'filled' : 'glass'}
                 tint="#f4f4f5"
                 onClick={() => onAnimationChange(opt.value)}
-                style={{ width: '100%', paddingInline: '10px', fontSize: '13px' }}
+                style={{ width: '100%' }}
               >
                 {opt.label}
               </GlassButton>
@@ -251,38 +251,76 @@ export function TextTab({
           />
         </div>
 
-        <div className="grid grid-cols-[1fr_110px] gap-3">
-          <div className="space-y-1.5 min-w-0">
-            <label htmlFor="rainbow-select" className="text-sm font-medium text-zinc-100 block">
-              Color mode
-            </label>
-            <select
-              id="rainbow-select"
-              value={rainbowMode}
-              onChange={(e) => onRainbowModeChange(Number(e.target.value))}
-              className="glass-field min-h-[44px] w-full rounded-full pl-4 pr-8 text-sm"
-            >
-              {RAINBOW_MODES.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1.5">
-            <label htmlFor="text-slot-input" className="text-sm font-medium text-zinc-100 block whitespace-nowrap">
-              Save slot
-            </label>
-            <input
-              id="text-slot-input"
-              type="number"
-              min={0}
-              max={255}
-              value={saveSlot}
-              onChange={(e) => onSaveSlotChange(Math.max(0, Math.min(255, Number(e.target.value) || 0)))}
-              className="glass-field min-h-[44px] w-full rounded-full px-3.5 text-center font-mono text-sm tabular-nums"
+        <div className="space-y-1.5 min-w-0">
+          <label htmlFor="rainbow-select" className="text-sm font-medium text-zinc-100 block">
+            Color mode
+          </label>
+          <select
+            id="rainbow-select"
+            value={rainbowMode}
+            onChange={(e) => onRainbowModeChange(Number(e.target.value))}
+            className="glass-field min-h-[44px] w-full rounded-full pl-4 pr-8 text-sm"
+          >
+            {RAINBOW_MODES.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* On-Board Hardware ROM Saving */}
+        <div className="space-y-3 rounded-2xl border border-white/14 bg-white/[0.025] p-3.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <span className="block text-sm font-medium text-zinc-100">
+                Save on Board Memory
+              </span>
+              <span className="block text-[11px] text-zinc-400">
+                {saveSlot > 0
+                  ? `Stores permanently inside LED board ROM slot #${saveSlot}`
+                  : 'Play live only (turn on to store on the board itself)'}
+              </span>
+            </div>
+            <GlassSwitch
+              checked={saveSlot > 0}
+              onChange={(on) => onSaveSlotChange(on ? Math.max(1, saveSlot || 1) : 0)}
+              tint="#30d158"
+              aria-label="Save text on board ROM memory"
             />
           </div>
+
+          {saveSlot > 0 && (
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              {[1, 2, 3, 4].map((slot) => (
+                <GlassButton
+                  key={slot}
+                  type="button"
+                  size="sm"
+                  variant={saveSlot === slot ? 'filled' : 'glass'}
+                  tint="#f4f4f5"
+                  onClick={() => onSaveSlotChange(slot)}
+                >
+                  Slot {slot}
+                </GlassButton>
+              ))}
+              <label className="ml-auto flex items-center gap-1.5 text-xs text-zinc-300">
+                <span>#</span>
+                <input
+                  id="text-slot-input"
+                  type="number"
+                  aria-label="Board ROM slot number"
+                  min={1}
+                  max={255}
+                  value={saveSlot}
+                  onChange={(e) =>
+                    onSaveSlotChange(Math.max(1, Math.min(255, Number(e.target.value) || 1)))
+                  }
+                  className="glass-field h-9 w-16 rounded-full px-2 text-center font-mono text-xs tabular-nums"
+                />
+              </label>
+            </div>
+          )}
         </div>
       </div>
 
@@ -295,7 +333,11 @@ export function TextTab({
         icon={<Send className="h-4 w-4" />}
         style={{ width: '100%' }}
       >
-        {busy ? 'Sending…' : 'Send Text to Board'}
+        {busy
+          ? 'Sending…'
+          : saveSlot > 0
+            ? `Save & Send to Slot ${saveSlot}`
+            : 'Send Text to Board'}
       </GlassButton>
     </form>
   );

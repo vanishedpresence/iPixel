@@ -83,8 +83,8 @@ import {
 } from './ipixel/restore';
 import {
   applyGlassTierToDocument,
-  detectGlassTier,
-  readBrowserSignals,
+  getCachedGlassDetection,
+  refineGlassDetectionIdle,
   resolveGlassTier,
   type GlassTierPreference,
 } from './ipixel/perfTier';
@@ -132,7 +132,7 @@ export default function App() {
   const [autoReconnect, setAutoReconnect] = useState(initialPrefs.autoReconnect);
   const [syncClockOnConnect, setSyncClockOnConnect] = useState(initialPrefs.syncClockOnConnect);
   const [glassTierPref, setGlassTierPref] = useState<GlassTierPreference>(initialPrefs.glassTierPref);
-  const glassDetection = useMemo(() => detectGlassTier(readBrowserSignals()), []);
+  const [glassDetection, setGlassDetection] = useState(() => getCachedGlassDetection());
   const activeGlassTier = resolveGlassTier(glassTierPref, glassDetection);
   const [reconnecting, setReconnecting] = useState(false);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
@@ -327,6 +327,29 @@ export default function App() {
   useEffect(() => {
     applyGlassTierToDocument(activeGlassTier, setGlassQuality);
   }, [activeGlassTier]);
+
+  // Smoothly dismiss pure-HTML boot splash once first React paint completes, then lazily refine GPU check
+  useEffect(() => {
+    let raf1 = 0;
+    let raf2 = 0;
+    let removeTimer = 0;
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        const splash = document.getElementById('ipx-splash');
+        if (splash) {
+          splash.classList.add('ipx-splash--hide');
+          removeTimer = window.setTimeout(() => splash.remove(), 340);
+        }
+      });
+    });
+    const cancelRefine = refineGlassDetectionIdle((next) => setGlassDetection(next));
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+      if (removeTimer) window.clearTimeout(removeTimer);
+      cancelRefine();
+    };
+  }, []);
 
   // Persist prefs, active canvas, last-sent board state, and saved scenes
   useEffect(() => {
@@ -774,7 +797,14 @@ export default function App() {
         deviceWidth: matrixWidth,
         deviceHeight: matrixHeight,
       });
-      const ok = await execute(plan);
+      const ok = await execute(plan, {
+        onOkMessage:
+          textSaveSlot > 0
+            ? connected
+              ? `Saved text to board ROM slot #${textSaveSlot}`
+              : `Previewed text save → ROM slot #${textSaveSlot}`
+            : undefined,
+      });
       if (ok) {
         recordSnapshot({
           kind: 'text',
@@ -1160,7 +1190,14 @@ export default function App() {
 
       if (lastUploadedGif) {
         const plan = buildImageSendPlan(lastUploadedGif, true, imageSaveSlot);
-        const ok = await execute(plan);
+        const ok = await execute(plan, {
+          onOkMessage:
+            imageSaveSlot > 0
+              ? connected
+                ? `Saved GIF to board ROM slot #${imageSaveSlot}`
+                : `Previewed GIF save → ROM slot #${imageSaveSlot}`
+              : undefined,
+        });
         if (ok) {
           if (lastUploadedGif.length <= MAX_PERSISTED_GIF_BYTES) {
             recordSnapshot({
@@ -1186,7 +1223,14 @@ export default function App() {
 
       const pngBytes = await renderRgbaToPngBytes(matrixWidth, matrixHeight, imageRgba);
       const plan = buildImageSendPlan(pngBytes, false, imageSaveSlot);
-      const ok = await execute(plan);
+      const ok = await execute(plan, {
+        onOkMessage:
+          imageSaveSlot > 0
+            ? connected
+              ? `Saved image to board ROM slot #${imageSaveSlot}`
+              : `Previewed image save → ROM slot #${imageSaveSlot}`
+            : undefined,
+      });
       if (ok) {
         recordSnapshot({
           kind: 'image',
@@ -1240,7 +1284,13 @@ export default function App() {
   // Clock / Score / Timer handlers
   const handleApplyClock = async () => {
     setPreviewMode('clock');
-    const ok = await execute(setClockModePlan({ style: clockStyle, showDate, format24 }));
+    // Always sync phone time first so 1 tap guarantees accurate board time + style
+    await execute(setTimePlan(), { silent: true });
+    const ok = await execute(setClockModePlan({ style: clockStyle, showDate, format24 }), {
+      onOkMessage: connected
+        ? `Synced time & activated Clock Face #${clockStyle + 1}`
+        : `Previewed sync & Clock Face #${clockStyle + 1}`,
+    });
     if (ok) {
       recordSnapshot({ kind: 'clock', style: clockStyle, showDate, format24 });
     }
@@ -1734,7 +1784,7 @@ export default function App() {
                   <h1 className="font-display text-2xl font-semibold tracking-tight text-white">
                     {activeTab === 'text' && 'Text Display'}
                     {activeTab === 'draw' && 'Pixel Canvas'}
-                    {activeTab === 'clock' && 'Clock & Scoreboard'}
+                    {activeTab === 'clock' && 'Clock'}
                     {activeTab === 'modes' && 'Modes & Slots'}
                     {activeTab === 'device' && 'Device & APK Build'}
                   </h1>

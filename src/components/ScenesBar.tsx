@@ -64,9 +64,9 @@ export function ScenesBar({
     <GlassCard variant="clear" padding="12px 14px" radius="22px" intensity={5}>
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-medium text-zinc-300">
-            <Bookmark className="h-3.5 w-3.5 text-zinc-400" />
-            <span>Saved Scenes</span>
+          <div className="flex items-center gap-2 text-xs font-medium text-zinc-300 min-w-0">
+            <Bookmark className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+            <span className="truncate">App Presets</span>
             {scenes.length > 0 && (
               <span className="font-mono text-[11px] text-zinc-500">({scenes.length})</span>
             )}
@@ -78,7 +78,7 @@ export function ScenesBar({
             icon={adding ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
             onClick={() => setAdding((v) => !v)}
           >
-            {adding ? 'Cancel' : 'Save Scene'}
+            {adding ? 'Cancel' : 'Save Preset'}
           </GlassButton>
         </div>
 
@@ -91,7 +91,7 @@ export function ScenesBar({
               value={draftName}
               onChange={(e) => setDraftName(e.target.value)}
               placeholder="Name (e.g. Night Clock, Live)"
-              aria-label="Scene name"
+              aria-label="Preset name"
               className="glass-field h-9 flex-1 min-w-0 rounded-full px-3.5 text-xs"
             />
             <GlassButton type="submit" size="sm" variant="filled" tint="#f4f4f5">
@@ -102,7 +102,7 @@ export function ScenesBar({
 
         {scenes.length === 0 ? (
           <p className="text-[11px] text-zinc-500 px-0.5">
-            Save your current text, image, clock, brightness &amp; rotation for 1-tap recall.
+            Saved in this app for quick re-send. To save directly inside the board&apos;s hardware memory, pick a Board Slot when sending text or images.
           </p>
         ) : (
           <div className="flex items-center gap-2 overflow-x-auto slim-scroll pb-0.5">

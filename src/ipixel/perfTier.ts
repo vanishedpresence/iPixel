@@ -241,6 +241,7 @@ export function getGlassTierLabel(tier: GlassTier): string {
 
 let cachedGpuRenderer: string | undefined;
 let probedGpu = false;
+let cachedDetection: GlassTierDetection | null = null;
 
 function readGpuRendererSafe(): string | undefined {
   if (probedGpu) return cachedGpuRenderer;
@@ -264,7 +265,7 @@ function readGpuRendererSafe(): string | undefined {
   return cachedGpuRenderer;
 }
 
-export function readBrowserSignals(): DeviceSignals {
+export function readBrowserSignals(options?: { probeGpu?: boolean }): DeviceSignals {
   if (typeof navigator === 'undefined') {
     return { userAgent: '' };
   }
@@ -272,6 +273,10 @@ export function readBrowserSignals(): DeviceSignals {
     deviceMemory?: number;
     hardwareConcurrency?: number;
   };
+  const ua = nav.userAgent || '';
+  const deviceMemory = typeof nav.deviceMemory === 'number' ? nav.deviceMemory : undefined;
+  const hardwareConcurrency =
+    typeof nav.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : undefined;
   const reducedMotion =
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
@@ -281,16 +286,64 @@ export function readBrowserSignals(): DeviceSignals {
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-transparency: reduce)').matches;
 
+  // Avoid creating a synchronous WebGL context on boot when UA/memory/CPU already classify the device
+  const androidVersion = parseAndroidVersion(ua);
+  const chromeVersion = parseChromeVersion(ua);
+  const alreadyClassified =
+    reducedTransparency ||
+    (androidVersion !== null && androidVersion <= 12) ||
+    (androidVersion !== null && chromeVersion !== null && chromeVersion < 105) ||
+    (typeof deviceMemory === 'number' && deviceMemory <= 4) ||
+    (typeof hardwareConcurrency === 'number' && hardwareConcurrency <= 4);
+
+  const shouldProbeGpu = options?.probeGpu === true || (!alreadyClassified && options?.probeGpu !== false);
+
   return {
-    userAgent: nav.userAgent || '',
-    deviceMemory: typeof nav.deviceMemory === 'number' ? nav.deviceMemory : undefined,
-    hardwareConcurrency:
-      typeof nav.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : undefined,
+    userAgent: ua,
+    deviceMemory,
+    hardwareConcurrency,
     devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio : undefined,
     reducedMotion,
     reducedTransparency,
-    gpuRenderer: readGpuRendererSafe(),
+    gpuRenderer: shouldProbeGpu ? readGpuRendererSafe() : cachedGpuRenderer,
   };
+}
+
+/**
+ * Cached single-shot detection so startup runs hardware checks at most once
+ * and never triggers a synchronous WebGL stall on older Android devices.
+ */
+export function getCachedGlassDetection(): GlassTierDetection {
+  if (cachedDetection) return cachedDetection;
+  // Never synchronously spin up WebGL during initial boot paint
+  cachedDetection = detectGlassTier(readBrowserSignals({ probeGpu: false }));
+  return cachedDetection;
+}
+
+/** Optional idle refinement to detect legacy GPUs on newer Android devices without blocking boot. */
+export function refineGlassDetectionIdle(
+  onUpdate: (next: GlassTierDetection) => void
+): () => void {
+  if (typeof window === 'undefined' || probedGpu) return () => {};
+  const base = getCachedGlassDetection();
+  if (base.tier === 'lite') return () => {};
+  const run = () => {
+    const refined = detectGlassTier(readBrowserSignals({ probeGpu: true }));
+    cachedDetection = refined;
+    if (refined.tier !== base.tier || refined.reason !== base.reason) {
+      onUpdate(refined);
+    }
+  };
+  const win = window as Window & {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
+  if (typeof win.requestIdleCallback === 'function') {
+    const id = win.requestIdleCallback(run, { timeout: 2000 });
+    return () => win.cancelIdleCallback?.(id);
+  }
+  const t = window.setTimeout(run, 1200);
+  return () => window.clearTimeout(t);
 }
 
 /**

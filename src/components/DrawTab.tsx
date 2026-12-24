@@ -156,11 +156,11 @@ export function DrawTab({
       onDragLeave={() => setDragging(false)}
       onDrop={handleDrop}
     >
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-zinc-400 truncate">
-          Tap the matrix to paint pixels.
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs sm:text-sm text-zinc-400">
+          Tap matrix to paint.
         </p>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <span className="font-mono text-xs tabular-nums text-zinc-400 whitespace-nowrap">
             {hoverCoord ? `X:${hoverCoord.x} Y:${hoverCoord.y}` : 'X:— Y:—'}
           </span>
@@ -188,11 +188,12 @@ export function DrawTab({
       </div>
 
       {/* Tool segmented control + Clear button */}
-      <div className="flex items-center gap-2.5">
-        <div className="flex-1 min-w-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex-1 min-w-[230px]">
           <GlassSegmented
             aria-label="Drawing tool"
             className="ipx-seg-full"
+            size="sm"
             options={[
               { label: 'Draw', icon: <Paintbrush className="h-3.5 w-3.5" /> },
               { label: 'Erase', icon: <Eraser className="h-3.5 w-3.5" /> },
@@ -452,7 +453,7 @@ export function DrawTab({
         )}
 
         {/* Quick starter stamps */}
-        <div className="grid grid-cols-4 gap-2 pt-1">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
           {STARTER_SPRITES.map((sprite) => (
             <GlassButton
               key={sprite.id}
@@ -469,12 +470,12 @@ export function DrawTab({
 
         {/* Send mode + Live paint switch */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-zinc-300">Method</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-xs font-medium text-zinc-300 shrink-0">Method</span>
             <GlassSegmented
               aria-label="Image transfer method"
               size="sm"
-              options={['RGB PNG / GIF', 'Force Pixels']}
+              options={['PNG / GIF', 'Pixels']}
               value={methodIndex}
               onChange={(idx) => onSendMethodChange(METHOD_OPTIONS[idx])}
             />
@@ -492,7 +493,62 @@ export function DrawTab({
         </div>
       </div>
 
-      {/* Send, Slot, Save & Export */}
+      {/* On-Board Hardware ROM Saving */}
+      {sendMethod === 'image' && (
+        <div className="space-y-3 rounded-2xl border border-white/14 bg-white/[0.025] p-3.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <span className="block text-sm font-medium text-zinc-100">
+                Save on Board Memory
+              </span>
+              <span className="block text-[11px] text-zinc-400">
+                {saveSlot > 0
+                  ? `Stores permanently inside LED board ROM slot #${saveSlot}`
+                  : 'Play live only (turn on to store inside the board itself)'}
+              </span>
+            </div>
+            <GlassSwitch
+              checked={saveSlot > 0}
+              onChange={(on) => onSaveSlotChange(on ? Math.max(1, saveSlot || 1) : 0)}
+              tint="#30d158"
+              aria-label="Save image on board ROM memory"
+            />
+          </div>
+
+          {saveSlot > 0 && (
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              {[1, 2, 3, 4].map((slot) => (
+                <GlassButton
+                  key={slot}
+                  type="button"
+                  size="sm"
+                  variant={saveSlot === slot ? 'filled' : 'glass'}
+                  tint="#f4f4f5"
+                  onClick={() => onSaveSlotChange(slot)}
+                >
+                  Slot {slot}
+                </GlassButton>
+              ))}
+              <label className="ml-auto flex items-center gap-1.5 text-xs text-zinc-300">
+                <span>#</span>
+                <input
+                  type="number"
+                  aria-label="Board ROM slot number"
+                  min={1}
+                  max={255}
+                  value={saveSlot}
+                  onChange={(e) =>
+                    onSaveSlotChange(Math.max(1, Math.min(255, Number(e.target.value) || 1)))
+                  }
+                  className="glass-field h-9 w-16 rounded-full px-2 text-center font-mono text-xs tabular-nums"
+                />
+              </label>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Send, Save locally & Export */}
       <div className="flex items-center gap-2">
         <div className="flex-1 min-w-0">
           <GlassButton
@@ -509,28 +565,20 @@ export function DrawTab({
               (busy
                 ? 'Sending…'
                 : sendMethod === 'pixels'
-                  ? 'Force Paint to Board'
-                  : 'Send Image to Board')}
+                  ? 'Force Paint'
+                  : saveSlot > 0
+                    ? `Save to Slot ${saveSlot}`
+                    : 'Send to Board')}
           </GlassButton>
         </div>
-        <input
-          type="number"
-          aria-label="Save slot"
-          title="ROM slot (0 = display now)"
-          min={0}
-          max={255}
-          value={saveSlot}
-          onChange={(e) => onSaveSlotChange(Math.max(0, Math.min(255, Number(e.target.value) || 0)))}
-          className="glass-field h-[52px] w-14 rounded-full px-2 text-center font-mono text-sm tabular-nums"
-        />
         <GlassButton
           type="button"
           size="lg"
           variant="glass"
           icon={<Save className="h-4 w-4" />}
           onClick={onSaveDrawing}
-          aria-label="Save drawing to library"
-          title="Save locally"
+          aria-label="Save drawing to app library"
+          title="Save to app library"
         />
         <GlassButton
           type="button"

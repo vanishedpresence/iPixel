@@ -65,7 +65,7 @@ export function ModesTab({
           </GlassButton>
         </div>
 
-        <div className="grid grid-cols-5 gap-1.5">
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
           {RHYTHM_STYLES.map((st) => (
             <GlassButton
               key={st.id}
@@ -74,7 +74,7 @@ export function ModesTab({
               variant={rhythmStyle === st.id ? 'filled' : 'glass'}
               tint="#f4f4f5"
               onClick={() => onRhythmStyleChange(st.id)}
-              style={{ width: '100%', paddingInline: '4px', fontSize: '12px' }}
+              style={{ width: '100%' }}
             >
               {st.label}
             </GlassButton>
@@ -179,20 +179,49 @@ export function ModesTab({
 
       {/* Memory slots */}
       <section className="space-y-4 border-t border-white/10 pt-6">
-        <h3 className="font-display text-base font-semibold text-neutral-100">Memory Slots</h3>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <label className="flex items-center gap-2 text-sm text-neutral-300 mr-1">
-            <span>Slot</span>
+        <div>
+          <h3 className="font-display text-base font-semibold text-zinc-100">
+            On-Board Memory (ROM)
+          </h3>
+          <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
+            Recall or manage text, images, and GIFs stored permanently inside your LED board.
+            Clock, scoreboard, and equalizer modes run live only.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-4 gap-2">
+          {[1, 2, 3, 4].map((slot) => (
+            <GlassButton
+              key={slot}
+              type="button"
+              size="sm"
+              variant={slotInput === slot ? 'filled' : 'glass'}
+              tint="#f4f4f5"
+              disabled={busy}
+              onClick={() => {
+                onSlotInputChange(slot);
+                onShowSlot(slot);
+              }}
+              style={{ width: '100%' }}
+            >
+              Slot {slot}
+            </GlassButton>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 text-sm text-zinc-300">
+            <span>Slot #</span>
             <input
               type="number"
-              min={0}
+              min={1}
               max={255}
               value={slotInput}
-              onChange={(e) => onSlotInputChange(Math.max(0, Math.min(255, Number(e.target.value) || 0)))}
-              className="glass-field min-h-[44px] w-20 rounded-full px-3 text-center font-mono text-sm tabular-nums"
+              onChange={(e) => onSlotInputChange(Math.max(1, Math.min(255, Number(e.target.value) || 1)))}
+              className="glass-field min-h-[42px] w-16 rounded-full px-2.5 text-center font-mono text-sm tabular-nums"
             />
           </label>
-          <div className="flex-1 min-w-[120px]">
+          <div className="flex-1 min-w-[110px]">
             <GlassButton
               type="button"
               size="md"
@@ -202,7 +231,7 @@ export function ModesTab({
               onClick={() => onShowSlot(slotInput)}
               style={{ width: '100%' }}
             >
-              Show Slot
+              Show
             </GlassButton>
           </div>
           <GlassButton
